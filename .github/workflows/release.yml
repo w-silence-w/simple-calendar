@@ -14,6 +14,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Go
         uses: actions/setup-go@v5
@@ -74,4 +76,50 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $tag = "${{ github.ref_name }}"
-          gh release create "$tag" "simple-calendar-windows-amd64.exe" "SHA256SUMS.txt" --title "简单日历 $tag" --generate-notes
+          $ver = $tag.TrimStart('v', 'V')
+          $notes = ""
+
+          # 1. Extract matching section from CHANGELOG.md if present
+          if (Test-Path "CHANGELOG.md") {
+            $lines = Get-Content -Path "CHANGELOG.md" -Encoding UTF8
+            $collecting = $false
+            $buf = @()
+            foreach ($line in $lines) {
+              if ($line -match '^##\s+(.+)$') {
+                $hdr = $matches[1].Trim()
+                if ($collecting) { break }
+                if ($hdr -eq $tag -or $hdr -eq $ver -or $hdr -like "$tag *" -or $hdr -like "$ver *") {
+                  $collecting = $true
+                  continue
+                }
+              } elseif ($collecting) {
+                $buf += $line
+              }
+            }
+            $notes = ($buf -join "`n").Trim()
+          }
+
+          # 2. Fallback to annotated tag message if more detailed than default title
+          if (-not $notes) {
+            $tagMsg = (git tag -l --format='%(contents)' $tag | Out-String).Trim()
+            if ($tagMsg -and $tagMsg -ne "简单日历 $tag" -and $tagMsg -ne $tag) {
+              $notes = $tagMsg
+            }
+          }
+
+          # 3. Fallback to commit subjects since previous tag
+          if (-not $notes) {
+            $prevTag = (git describe --tags --abbrev=0 "$tag^" 2>$null | Out-String).Trim()
+            if ($prevTag) {
+              $notes = (git log "$prevTag..$tag" --pretty=format:"- %s" | Out-String).Trim()
+            } else {
+              $notes = (git log -n 10 --pretty=format:"- %s" $tag | Out-String).Trim()
+            }
+          }
+
+          if (-not $notes) {
+            $notes = "优化体验与修复已知问题"
+          }
+
+          [System.IO.File]::WriteAllText("$PWD\release-notes.md", $notes + "`n", (New-Object System.Text.UTF8Encoding $false))
+          gh release create "$tag" "simple-calendar-windows-amd64.exe" "SHA256SUMS.txt" --title "简单日历 $tag" --notes-file "release-notes.md"

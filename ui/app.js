@@ -21,6 +21,7 @@
       autostart: false,
       pinned: false,
       showSeconds: true,
+      showCountdown: true,
       weatherEnabled: true,
       weatherProvince: "",
       weatherCity: "",
@@ -66,9 +67,11 @@
     clockTimer: null,
     update: null,
     updatePollTimer: null,
-    version: "1.6.1",
+    version: "1.6.2",
     selectedColor: SWATCH_COLORS[0],
     pickerYear: new Date().getFullYear(),
+    pickerMode: "month",
+    pickerDecadeStart: Math.floor(new Date().getFullYear() / 10) * 10,
     expandedEventIds: new Set(),
     drawerOpen: false,
     collapsedBeforeDrawer: false,
@@ -381,13 +384,15 @@
   function renderHeader() {
     const t = state.today;
     if (t) {
-      const wk = WEEKDAYS_CN[t.weekday] || "";
-      let html = `${t.year}年${t.month}月${t.day}日 ${wk} · ${escapeHtml(t.lunarMonth)}${escapeHtml(t.lunarDay)}`;
+      let html = `${t.year}年${t.month}月${t.day}日 · ${escapeHtml(t.lunarMonth)}${escapeHtml(t.lunarDay)}`;
       if (t.jieQi) html += ` · <span class="sub-jieqi">${escapeHtml(t.jieQi)}</span>`;
       else if (t.festivals && t.festivals.length > 0) html += ` · <span class="sub-fest">${escapeHtml(t.festivals[0])}</span>`;
       $("todaySub").innerHTML = html;
     }
     $("clockSecWrap").classList.toggle("hidden", state.settings.showSeconds === false);
+    const showCd = state.settings.showCountdown !== false;
+    $("calCountdownPill").classList.toggle("hidden", !showCd);
+    if (!showCd) $("countdownPopover").classList.add("hidden");
     $("pinBtn").classList.toggle("active", !!state.settings.pinned);
     $("pinBtn").title = state.settings.pinned ? "取消钉住" : "钉住窗口";
   }
@@ -573,30 +578,101 @@
     return null;
   }
 
+  function getHeaderCountdowns(maxItems = 3) {
+    const items = [];
+    const seen = new Set();
+    const pushItem = (it) => {
+      if (!it || !it.name || seen.has(it.name) || items.length >= maxItems) return;
+      seen.add(it.name);
+      items.push(it);
+    };
+
+    const customs = (state.countdowns || []).filter((x) => !x.isPast);
+    const hasHolidays = !!(state.countdown || (state.upcomingHolidays && state.upcomingHolidays.length > 0));
+
+    // 1. Pinned custom countdowns first
+    for (const c of customs) {
+      if (c.pinned) {
+        pushItem({
+          name: c.name,
+          days: c.daysUntil,
+          isToday: c.daysUntil === 0,
+          color: c.color || "var(--accent-text)",
+        });
+      }
+    }
+
+    // 2. Non-pinned upcoming custom countdowns (leave at least 1 slot if statutory holidays exist)
+    const maxBeforeHoliday = hasHolidays ? Math.max(items.length, maxItems - 1) : maxItems;
+    const restCustoms = customs.filter((x) => !x.pinned).sort((a, b) => a.daysUntil - b.daysUntil);
+    for (const c of restCustoms) {
+      if (items.length >= maxBeforeHoliday) break;
+      pushItem({
+        name: c.name,
+        days: c.daysUntil,
+        isToday: c.daysUntil === 0,
+        color: c.color || "var(--accent-text)",
+      });
+    }
+
+    // 3. Active / next statutory holiday + upcoming holidays
+    if (state.countdown) {
+      if (state.countdown.kind === "in_holiday") {
+        pushItem({
+          name: state.countdown.name,
+          days: state.countdown.dayIndex,
+          total: state.countdown.totalDays,
+          inHoliday: true,
+          color: "var(--holiday)",
+        });
+      } else {
+        pushItem({
+          name: state.countdown.name,
+          days: state.countdown.daysUntil,
+          isToday: state.countdown.daysUntil === 0,
+          color: "var(--holiday)",
+        });
+      }
+    }
+    for (const h of state.upcomingHolidays || []) {
+      if (h.daysUntil < 0) continue;
+      pushItem({
+        name: h.name,
+        days: h.daysUntil,
+        isToday: h.daysUntil === 0,
+        color: "var(--holiday)",
+      });
+    }
+    return items;
+  }
+
   function renderToolbarCountdown() {
-    const secondary = getPinnedOrNearestCountdown();
+    const items = getHeaderCountdowns(3);
     const pill = $("calCountdownPill");
-    const dot = $("calCdDot");
-    const txt = $("calCdText");
-    if (!secondary) {
-      dot.style.background = "var(--text-3)";
-      txt.textContent = "添加倒数日";
+    if (!pill) return;
+    if (items.length === 0) {
+      pill.innerHTML = `<span class="hcd-row"><span class="cal-cd-dot" style="background:var(--text-3)"></span><span class="hcd-text">添加倒数日</span></span>`;
       pill.title = "点击添加自定义倒数日或查看法定假期";
       return;
     }
-    const color = secondary.color || (secondary.isHoliday ? "var(--holiday)" : "var(--accent-text)");
-    const safeName = escapeHtml(secondary.name);
-    dot.style.background = color;
-    if (secondary.inHoliday) {
-      txt.innerHTML = `<span class="cal-cd-name" style="color:${color}">${safeName}</span> 第 <span class="cal-cd-days">${secondary.days}/${secondary.total}</span> 天`;
-      pill.title = `${secondary.name}假期 第 ${secondary.days}/${secondary.total} 天（点击管理假期与倒数日）`;
-    } else if (secondary.isToday) {
-      txt.innerHTML = `<span class="cal-cd-name" style="color:${color}">${safeName}</span> <span class="cal-cd-days">今天</span>`;
-      pill.title = `${secondary.name} 就是今天（点击管理假期与倒数日）`;
-    } else {
-      txt.innerHTML = `距 <span class="cal-cd-name" style="color:${color}">${safeName}</span> <span class="cal-cd-days">${secondary.days}</span> 天`;
-      pill.title = `距 ${secondary.name} 还有 ${secondary.days} 天（点击管理假期与倒数日）`;
-    }
+    const tips = [];
+    pill.innerHTML = items.map((it) => {
+      const color = it.color || "var(--holiday)";
+      const safeName = escapeHtml(it.name);
+      let body = "";
+      if (it.inHoliday) {
+        body = `<span class="cal-cd-name" style="color:${color}">${safeName}</span> <span class="cal-cd-days">${it.days}/${it.total}</span>`;
+        tips.push(`${it.name}假期 第 ${it.days}/${it.total} 天`);
+      } else if (it.isToday) {
+        body = `<span class="cal-cd-name" style="color:${color}">${safeName}</span> <span class="cal-cd-days">今天</span>`;
+        tips.push(`${it.name} 就是今天`);
+      } else {
+        body = `距 <span class="cal-cd-name" style="color:${color}">${safeName}</span> <span class="cal-cd-days">${it.days}</span> 天`;
+        tips.push(`距 ${it.name} 还有 ${it.days} 天`);
+      }
+      return `<span class="hcd-row"><span class="cal-cd-dot" style="background:${color}"></span><span class="hcd-text">${body}</span></span>`;
+    }).join("");
+    pill.title = `${tips.join("\n")}\n点击管理假期与倒数日`;
   }
 
   function formatShortDate(dateStr) {
@@ -1470,6 +1546,7 @@
   function renderSettingsControls() {
     const s = state.settings;
     $("optShowSeconds").checked = s.showSeconds !== false;
+    $("optShowCountdown").checked = s.showCountdown !== false;
     $("optWeatherEnabled").checked = s.weatherEnabled !== false;
     $("optTakeover").checked = !!s.takeoverTaskbarClock;
     $("optHotkey").checked = !!s.enableHotkey;
@@ -1638,6 +1715,8 @@
     $("countdownPopover").classList.add("hidden");
     $("weatherPopover").classList.add("hidden");
     $("ymPopover").classList.add("hidden");
+    $("monthPickerBtn").classList.remove("open");
+    state.pickerMode = "month";
     if (state.drawerOpen) closeDrawer(instant);
     if (!state.update || state.update.state !== "restarting") {
       closeUpdateModal();
@@ -1661,16 +1740,75 @@
     $("tabSubs").classList.toggle("hidden", tab !== "subs");
   }
 
+  function closeYMPopover() {
+    $("ymPopover").classList.add("hidden");
+    $("monthPickerBtn").classList.remove("open");
+    state.pickerMode = "month";
+  }
+
   function renderYMPopover() {
-    $("ymYearLabel").textContent = `${state.pickerYear}年`;
+    state.pickerYear = Math.min(2100, Math.max(1901, state.pickerYear));
+    const now = new Date();
+    const curY = now.getFullYear();
+    const curM = now.getMonth() + 1;
     const box = $("ymMonths");
     box.innerHTML = "";
+    const modeBtn = $("ymModeBtn");
+
+    if (state.pickerMode === "year") {
+      const start = Math.max(1900, Math.min(2100, state.pickerDecadeStart));
+      state.pickerDecadeStart = start;
+      $("ymYearLabel").textContent = `${start} - ${start + 9}年`;
+      $("ymPrevYear").title = "上十年";
+      $("ymNextYear").title = "下十年";
+      modeBtn.classList.add("in-year-mode");
+      modeBtn.title = "点击返回月份选择";
+
+      for (let y = start - 1; y <= start + 10; y++) {
+        const b = document.createElement("button");
+        b.type = "button";
+        const outRange = y < 1901 || y > 2100;
+        const isEdge = y < start || y > start + 9;
+        b.className = "ym-month-btn";
+        if (isEdge) b.classList.add("is-out");
+        if (y === state.pickerYear) b.classList.add("active");
+        else if (y === curY) b.classList.add("is-current");
+        b.disabled = outRange;
+        b.innerHTML = y === curY
+          ? `<span>${y}</span><span class="ym-sub-tag">今年</span>`
+          : `<span>${y}</span>`;
+        b.addEventListener("click", (e) => {
+          e.stopPropagation();
+          state.pickerYear = y;
+          state.pickerMode = "month";
+          renderYMPopover();
+        });
+        box.appendChild(b);
+      }
+      return;
+    }
+
+    $("ymYearLabel").textContent = `${state.pickerYear}年`;
+    $("ymPrevYear").title = "上一年";
+    $("ymNextYear").title = "下一年";
+    modeBtn.classList.remove("in-year-mode");
+    modeBtn.title = "点击切换选择年份";
+
     for (let m = 1; m <= 12; m++) {
       const b = document.createElement("button");
       b.type = "button";
-      b.className = `ym-month-btn ${state.pickerYear === state.viewYear && m === state.viewMonth ? "active" : ""}`;
-      b.textContent = `${m}月`;
-      b.addEventListener("click", async () => { $("ymPopover").classList.add("hidden"); await loadMonth(state.pickerYear, m, true); });
+      const isActive = state.pickerYear === state.viewYear && m === state.viewMonth;
+      const isCur = state.pickerYear === curY && m === curM;
+      b.className = "ym-month-btn";
+      if (isActive) b.classList.add("active");
+      else if (isCur) b.classList.add("is-current");
+      b.innerHTML = isCur
+        ? `<span>${m}月</span><span class="ym-sub-tag">本月</span>`
+        : `<span>${m}月</span>`;
+      b.addEventListener("click", async () => {
+        closeYMPopover();
+        await loadMonth(state.pickerYear, m, true);
+      });
       box.appendChild(b);
     }
   }
@@ -1702,7 +1840,7 @@
     state.weather = data.weather || null;
     state.timeSync = data.timeSync || null;
     state.update = data.update || null;
-    state.version = data.version || "1.6.1";
+    state.version = data.version || "1.6.2";
     $("appVersion").textContent = `v${state.version}`;
     renderSettingsControls();
     renderSubscriptions();
@@ -1753,6 +1891,33 @@
   function closeUpdateModal() {
     const el = $("updateModalBackdrop");
     if (el) el.classList.add("hidden");
+  }
+
+  function formatReleaseNotes(raw) {
+    if (!raw) return "";
+    const out = [];
+    let prevBlank = true;
+    for (const rawLine of String(raw).split(/\r?\n/)) {
+      let line = rawLine.trim();
+      if (/^\*{0,2}Full Changelog\*{0,2}\s*:/i.test(line)) continue;
+      if (/^#{1,6}\s*What's Changed\s*$/i.test(line)) continue;
+      if (!line) {
+        if (!prevBlank) {
+          out.push("");
+          prevBlank = true;
+        }
+        continue;
+      }
+      line = line
+        .replace(/^#{1,6}\s+/, "")
+        .replace(/^[-*]\s+/, "• ")
+        .replaceAll("**", "")
+        .replaceAll("`", "");
+      out.push(line);
+      prevBlank = false;
+    }
+    while (out.length > 0 && out[out.length - 1] === "") out.pop();
+    return out.join("\n").trim();
   }
 
   function renderUpdateState() {
@@ -1806,7 +1971,8 @@
     $("updMeta").textContent = metaParts.join(" · ");
 
     const notesEl = $("updNotes");
-    notesEl.textContent = st.releaseNotes ? st.releaseNotes : "暂无更新说明，可前往 GitHub Releases 查看详情。";
+    const cleanedNotes = formatReleaseNotes(st.releaseNotes);
+    notesEl.textContent = cleanedNotes || "包含界面体验优化与问题修复，点击「立即更新」即可一键升级。";
 
     const progBox = $("updProgressBox");
     const progFill = $("updProgressFill");
@@ -1945,7 +2111,7 @@
 
   function openDayContextMenu(e, dayObj, cellEl) {
     closeDayContextMenu();
-    $("ymPopover").classList.add("hidden");
+    closeYMPopover();
     $("weatherPopover").classList.add("hidden");
     $("countdownPopover").classList.add("hidden");
     closeTimePicker();
@@ -2043,8 +2209,8 @@
   function bindEvents() {
     $("todayJumpHeader").addEventListener("click", jumpToToday);
     $("backTodayBtn").addEventListener("click", jumpToToday);
-    $("prevMonthBtn").addEventListener("click", () => loadMonth(state.viewYear, state.viewMonth - 1, true));
-    $("nextMonthBtn").addEventListener("click", () => loadMonth(state.viewYear, state.viewMonth + 1, true));
+    $("prevMonthBtn").addEventListener("click", () => { closeYMPopover(); loadMonth(state.viewYear, state.viewMonth - 1, true); });
+    $("nextMonthBtn").addEventListener("click", () => { closeYMPopover(); loadMonth(state.viewYear, state.viewMonth + 1, true); });
 
     $("agendaToggleBtn").addEventListener("click", () => setAgendaExpanded(!state.settings.agendaExpanded, false));
     $("agendaBarLeft").addEventListener("click", () => setAgendaExpanded(!state.settings.agendaExpanded, false));
@@ -2057,15 +2223,57 @@
       $("weatherPopover").classList.add("hidden");
       $("countdownPopover").classList.add("hidden");
       const pop = $("ymPopover");
-      if (pop.classList.contains("hidden")) { state.pickerYear = state.viewYear; renderYMPopover(); pop.classList.remove("hidden"); }
-      else pop.classList.add("hidden");
+      if (pop.classList.contains("hidden")) {
+        state.pickerYear = state.viewYear;
+        state.pickerMode = "month";
+        state.pickerDecadeStart = Math.floor(state.viewYear / 10) * 10;
+        renderYMPopover();
+        pop.classList.remove("hidden");
+        $("monthPickerBtn").classList.add("open");
+      } else {
+        closeYMPopover();
+      }
     });
-    $("ymPrevYear").addEventListener("click", (e) => { e.stopPropagation(); state.pickerYear--; renderYMPopover(); });
-    $("ymNextYear").addEventListener("click", (e) => { e.stopPropagation(); state.pickerYear++; renderYMPopover(); });
+    $("ymModeBtn").addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (state.pickerMode === "month") {
+        state.pickerDecadeStart = Math.floor(state.pickerYear / 10) * 10;
+        state.pickerMode = "year";
+      } else {
+        state.pickerMode = "month";
+      }
+      renderYMPopover();
+    });
+    $("ymPrevYear").addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (state.pickerMode === "year") state.pickerDecadeStart = Math.max(1900, state.pickerDecadeStart - 10);
+      else state.pickerYear = Math.max(1901, state.pickerYear - 1);
+      renderYMPopover();
+    });
+    $("ymNextYear").addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (state.pickerMode === "year") state.pickerDecadeStart = Math.min(2100, state.pickerDecadeStart + 10);
+      else state.pickerYear = Math.min(2100, state.pickerYear + 1);
+      renderYMPopover();
+    });
+    $("ymPopover").addEventListener("wheel", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (state.wheelLock || Math.abs(e.deltaY) < 8) return;
+      state.wheelLock = true;
+      const step = e.deltaY > 0 ? 1 : -1;
+      if (state.pickerMode === "year") {
+        state.pickerDecadeStart = Math.max(1900, Math.min(2100, state.pickerDecadeStart + step * 10));
+      } else {
+        state.pickerYear = Math.max(1901, Math.min(2100, state.pickerYear + step));
+      }
+      renderYMPopover();
+      setTimeout(() => { state.wheelLock = false; }, 140);
+    }, { passive: false });
 
     $("weatherPill").addEventListener("click", (e) => {
       e.stopPropagation();
-      $("ymPopover").classList.add("hidden");
+      closeYMPopover();
       $("countdownPopover").classList.add("hidden");
       const willOpen = $("weatherPopover").classList.contains("hidden");
       if (!willOpen) setWeatherCityPickerOpen(false);
@@ -2086,15 +2294,15 @@
 
     $("calCountdownPill").addEventListener("click", (e) => {
       e.stopPropagation();
-      $("ymPopover").classList.add("hidden");
+      closeYMPopover();
       $("weatherPopover").classList.add("hidden");
       closeDayContextMenu();
       const pop = $("countdownPopover");
       if (pop.classList.contains("hidden")) {
         renderCountdownPopover();
-        const tbRect = $("calCountdownPill").closest(".cal-toolbar").getBoundingClientRect();
+        const pillRect = $("calCountdownPill").getBoundingClientRect();
         const appRect = $("app").getBoundingClientRect();
-        const topPx = Math.round(tbRect.bottom - appRect.top + 6);
+        const topPx = Math.round(pillRect.bottom - appRect.top + 6);
         pop.style.top = `${topPx}px`;
         pop.style.maxHeight = `${Math.max(240, Math.round(appRect.height - topPx - 14))}px`;
         pop.classList.remove("hidden");
@@ -2106,7 +2314,7 @@
 
     $("countdownCard").addEventListener("click", () => {
       closeDatePicker();
-      $("ymPopover").classList.add("hidden");
+      closeYMPopover();
       $("weatherPopover").classList.add("hidden");
       $("countdownPopover").classList.add("hidden");
       closeDayContextMenu();
@@ -2272,7 +2480,7 @@
       const ctx = $("dayContextMenu");
       if (!ctx.classList.contains("hidden") && !ctx.contains(e.target)) closeDayContextMenu();
       const ym = $("ymPopover");
-      if (!ym.classList.contains("hidden") && !ym.contains(e.target) && !$("monthPickerBtn").contains(e.target)) ym.classList.add("hidden");
+      if (!ym.classList.contains("hidden") && !ym.contains(e.target) && !$("monthPickerBtn").contains(e.target)) closeYMPopover();
       const wp = $("weatherPopover");
       if (!wp.classList.contains("hidden") && !wp.contains(e.target) && !$("weatherPill").contains(e.target)) {
         setWeatherCityPickerOpen(false);
@@ -2358,6 +2566,7 @@
     });
 
     $("optShowSeconds").addEventListener("change", (e) => saveSettingsPatch({ showSeconds: e.target.checked }).catch((err) => showToast(err.message, true)));
+    $("optShowCountdown").addEventListener("change", (e) => saveSettingsPatch({ showCountdown: e.target.checked }).catch((err) => showToast(err.message, true)));
     $("optWeatherEnabled").addEventListener("change", async (e) => {
       try {
         await saveSettingsPatch({ weatherEnabled: e.target.checked });
@@ -2578,7 +2787,7 @@
         if (!$("cdDatePicker").classList.contains("hidden")) { closeDatePicker(); return; }
         if (!$("countdownPopover").classList.contains("hidden")) { $("countdownPopover").classList.add("hidden"); return; }
         if (!$("weatherPopover").classList.contains("hidden")) { setWeatherCityPickerOpen(false); $("weatherPopover").classList.add("hidden"); return; }
-        if (!$("ymPopover").classList.contains("hidden")) { $("ymPopover").classList.add("hidden"); return; }
+        if (!$("ymPopover").classList.contains("hidden")) { closeYMPopover(); return; }
         if (state.drawerOpen) { closeDrawer(); return; }
         if (!inInput) { e.preventDefault(); api("/api/window/hide", { method: "POST" }).catch(() => {}); }
         return;

@@ -14,7 +14,7 @@ func TestStoreSettingsAndPersistence(t *testing.T) {
 		t.Fatalf("NewStore failed: %v", err)
 	}
 	def := st.GetSettings()
-	if def.Theme != "system" || def.AccentColor != "system" || !def.TakeoverTaskbarClock || !def.EnableHotkey {
+	if def.Theme != "system" || def.AccentColor != "system" || !def.TakeoverTaskbarClock || !def.EnableHotkey || !def.ShowCountdown {
 		t.Fatalf("unexpected default settings: %+v", def)
 	}
 
@@ -22,6 +22,7 @@ func TestStoreSettingsAndPersistence(t *testing.T) {
 	updated.Theme = "light"
 	updated.AccentColor = "teal"
 	updated.Pinned = true
+	updated.ShowCountdown = false
 	updated.TaskbarClockOrigDate = " yyyy/M/d "
 	updated.AutoTimeSync = true
 	if _, err := st.UpdateSettings(updated); err != nil {
@@ -34,7 +35,7 @@ func TestStoreSettingsAndPersistence(t *testing.T) {
 		t.Fatalf("reload NewStore failed: %v", err)
 	}
 	got := st2.GetSettings()
-	if got.Theme != "light" || got.AccentColor != "teal" || !got.Pinned || got.TaskbarClockOrigDate != "yyyy/M/d" || !got.AutoTimeSync {
+	if got.Theme != "light" || got.AccentColor != "teal" || !got.Pinned || got.ShowCountdown || got.TaskbarClockOrigDate != "yyyy/M/d" || !got.AutoTimeSync {
 		t.Fatalf("settings not persisted: %+v", got)
 	}
 

@@ -17,29 +17,36 @@
         <div class="today-sub" id="todaySub">加载中...</div>
       </div>
 
+      <button type="button" class="header-cd-stack" id="calCountdownPill" title="点击查看近期假期与自定义倒数日">
+        <span class="hcd-row">
+          <span class="cal-cd-dot"></span>
+          <span class="hcd-text">加载中...</span>
+        </span>
+      </button>
+
       <div class="action-pill">
-        <button type="button" id="pinBtn" class="icon-btn" title="钉住窗口">
-          <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 17v5"/>
-            <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>
-          </svg>
-        </button>
-        <button type="button" id="themeBtn" class="icon-btn" title="切换深浅主题">
-          <svg id="themeIconSun" viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="4"/>
-            <path d="M12 2v2M12 20v2m-7.07-14.93 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2m-14.93 7.07 1.41-1.41m11.32-11.32 1.41-1.41"/>
-          </svg>
-          <svg id="themeIconMoon" class="hidden" viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
-          </svg>
-        </button>
-        <button type="button" id="settingsBtn" class="icon-btn" title="设置与订阅">
-          <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="3"/>
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 .99-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51.99H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-          </svg>
-          <span class="update-dot hidden" id="settingsUpdateDot" aria-hidden="true"></span>
-        </button>
+          <button type="button" id="pinBtn" class="icon-btn" title="钉住窗口">
+            <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 17v5"/>
+              <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>
+            </svg>
+          </button>
+          <button type="button" id="themeBtn" class="icon-btn" title="切换深浅主题">
+            <svg id="themeIconSun" viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v2M12 20v2m-7.07-14.93 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2m-14.93 7.07 1.41-1.41m11.32-11.32 1.41-1.41"/>
+            </svg>
+            <svg id="themeIconMoon" class="hidden" viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+            </svg>
+          </button>
+          <button type="button" id="settingsBtn" class="icon-btn" title="设置与订阅">
+            <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"/>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 .99-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51.99H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+            </svg>
+            <span class="update-dot hidden" id="settingsUpdateDot" aria-hidden="true"></span>
+          </button>
       </div>
     </header>
 
@@ -190,13 +197,9 @@
         <div class="cal-title-wrap">
           <button type="button" class="cal-title-btn" id="monthPickerBtn" title="快速选择年月">
             <span id="monthTitle">----年 --月</span>
-            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 9 6 6 6-6"/></svg>
+            <svg class="cal-title-chev" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 9 6 6 6-6"/></svg>
           </button>
           <button type="button" class="today-pill hidden" id="backTodayBtn">今天</button>
-          <button type="button" class="cal-cd-pill" id="calCountdownPill" title="点击查看近期假期与自定义倒数日">
-            <span class="cal-cd-dot" id="calCdDot"></span>
-            <span class="cal-cd-text" id="calCdText">距元旦 10 天</span>
-          </button>
         </div>
         <div class="cal-nav">
           <button type="button" class="nav-btn" id="prevMonthBtn" title="上个月">
@@ -210,9 +213,16 @@
 
       <div class="ym-popover hidden" id="ymPopover">
         <div class="ym-year-bar">
-          <button type="button" class="nav-btn" id="ymPrevYear">‹</button>
-          <span id="ymYearLabel">2026年</span>
-          <button type="button" class="nav-btn" id="ymNextYear">›</button>
+          <button type="button" class="nav-btn ym-nav-btn" id="ymPrevYear" title="上一年">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+          <button type="button" class="ym-mode-btn" id="ymModeBtn" title="点击切换选择年份">
+            <span id="ymYearLabel">2026年</span>
+            <svg class="ym-mode-chev" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
+          <button type="button" class="nav-btn ym-nav-btn" id="ymNextYear" title="下一年">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
         </div>
         <div class="ym-months" id="ymMonths"></div>
       </div>
@@ -357,16 +367,25 @@
             <div class="cap-chips" id="capQuickChips"></div>
           </div>
 
-          <label class="setting-item">
+          <div class="setting-item no-click">
             <span class="setting-icon si-slate">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
             </span>
             <div class="setting-info">
-              <div class="setting-title">显示时钟秒数</div>
-              <div class="setting-desc">顶部实时时钟显示 :SS</div>
+              <div class="setting-title">顶部信息显示</div>
+              <div class="setting-desc">实时时钟秒数与假期倒数</div>
             </div>
-            <input type="checkbox" class="toggle" id="optShowSeconds" />
-          </label>
+            <div class="header-opts-actions">
+              <label class="clock-sec-label" title="顶部实时时钟显示 :SS">
+                <span>秒数</span>
+                <input type="checkbox" class="toggle small" id="optShowSeconds" />
+              </label>
+              <label class="clock-sec-label" title="在时钟右侧显示近期假期与自定义倒数日">
+                <span>倒数日</span>
+                <input type="checkbox" class="toggle small" id="optShowCountdown" />
+              </label>
+            </div>
+          </div>
 
           <label class="setting-item">
             <span class="setting-icon si-amber">
@@ -572,7 +591,7 @@
               <span class="al-grid"><i></i><i class="on"></i><i></i><i></i><i></i><i></i></span>
             </span>
             <div class="about-meta">
-              <div class="about-name">简单日历 <span class="ver-badge" id="appVersion">v1.6.1</span> <button type="button" class="upd-pill" id="checkUpdateBtn" title="检查 GitHub Releases 更新">检查更新</button></div>
+              <div class="about-name">简单日历 <span class="ver-badge" id="appVersion">v1.6.2</span> <button type="button" class="upd-pill" id="checkUpdateBtn" title="检查 GitHub Releases 更新">检查更新</button></div>
               <div class="about-sub">silence · silencew2018@gmail.com</div>
             </div>
           </div>
@@ -657,7 +676,7 @@
         <div class="qcd-head">
           <div class="upd-title-wrap">
             <span class="qcd-title" id="updModalTitle">发现新版本</span>
-            <span class="qcd-date-tag" id="updVerTag">v1.6.1</span>
+            <span class="qcd-date-tag" id="updVerTag">v1.6.2</span>
           </div>
           <button type="button" class="icon-btn upd-close-btn" id="updCloseBtn" title="关闭">×</button>
         </div>

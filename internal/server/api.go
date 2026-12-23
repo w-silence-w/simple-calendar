@@ -19,7 +19,7 @@ import (
 	"jianli/internal/weather"
 )
 
-var AppVersion = "1.6.1"
+var AppVersion = "1.6.2"
 
 type ClockFormatInfo struct {
 	Preset               string `json:"preset"`
@@ -578,7 +578,7 @@ func (s *Server) handleSyncSubs(r *Request) *Response {
 }
 
 func (s *Server) handleUpdateSettings(r *Request) *Response {
-	var next store.Settings
+	next := s.store.GetSettings()
 	if err := json.Unmarshal(r.Body, &next); err != nil {
 		return jsonResp(400, map[string]string{"error": "请求格式错误"})
 	}

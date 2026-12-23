@@ -31,6 +31,7 @@ type Settings struct {
 	Autostart            bool    `json:"autostart"`            // launch on login with --silent
 	Pinned               bool    `json:"pinned"`               // keep popup open on blur
 	ShowSeconds          bool    `json:"showSeconds"`          // show :SS in live header clock
+	ShowCountdown        bool    `json:"showCountdown"`        // show holiday/countdown stack next to live clock
 	WeatherEnabled       bool    `json:"weatherEnabled"`       // show dynamic weather card
 	WeatherProvince      string  `json:"weatherProvince"`      // e.g. 四川
 	WeatherCity          string  `json:"weatherCity"`          // e.g. 成都
@@ -61,6 +62,7 @@ func DefaultSettings() Settings {
 		Autostart:            false,
 		Pinned:               false,
 		ShowSeconds:          true,
+		ShowCountdown:        true,
 		WeatherEnabled:       true,
 		AgendaExpanded:       false,
 		WorkEnabled:          true,
