@@ -200,7 +200,7 @@ html, body {
 /* Row 2: Dual Dashboard Cards */
 .dash-row {
   display: grid;
-  grid-template-columns: 1fr 1.12fr;
+  grid-template-columns: 1fr 1.06fr;
   gap: 8px;
   flex-shrink: 0;
 }
@@ -229,7 +229,7 @@ html, body {
 .dash-card:active { transform: scale(0.985); }
 
 /* Neutral Frosted Glass Weather Card — Whisper Tint Only for Notable Weather */
-.weather-card { background: var(--surface-card); border-color: var(--surface-card-border); }
+.weather-card { background: var(--surface-card); border-color: var(--surface-card-border); padding: 7px 10px 6.5px; }
 [data-theme="light"] .weather-card.w-rain { background: radial-gradient(circle at 0% 0%, rgba(14, 165, 233, 0.10), transparent 68%), var(--surface-card); }
 [data-theme="light"] .weather-card.w-thunder { background: radial-gradient(circle at 0% 0%, rgba(139, 92, 246, 0.10), transparent 68%), var(--surface-card); }
 [data-theme="light"] .weather-card.w-snow { background: radial-gradient(circle at 0% 0%, rgba(99, 102, 241, 0.09), transparent 68%), var(--surface-card); }
@@ -239,12 +239,35 @@ html, body {
 [data-theme="dark"] .weather-card.w-snow { background: radial-gradient(circle at 0% 0%, rgba(165, 180, 252, 0.11), transparent 68%), var(--surface-card); }
 [data-theme="dark"] .weather-card.w-hot { background: radial-gradient(circle at 0% 0%, rgba(251, 146, 60, 0.13), transparent 68%), var(--surface-card); }
 
-.wc-top { display: flex; align-items: center; gap: 5px; }
+.wc-left { display: flex; flex-direction: column; justify-content: space-between; width: 100%; height: 100%; min-width: 0; }
+.wc-right { display: none; }
+.wc-top { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .wc-icon { display: inline-flex; align-items: center; line-height: 0; flex-shrink: 0; }
-.wc-temp { font-size: 20px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -0.4px; }
-.wc-text { font-size: 11px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wc-bottom { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; }
-.wc-meta { font-size: 10.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wc-icon svg { width: 24px; height: 24px; }
+.wc-temp { font-size: 24px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -0.6px; flex-shrink: 0; }
+.wc-text { font-size: 12px; font-weight: 500; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
+.wc-aqi-dual { margin-left: auto; font-size: 10px; padding: 2.5px 5.5px; }
+.wc-bottom { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
+.wc-city { font-size: 11.5px; font-weight: 500; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.wc-range { font-size: 11.5px; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; flex-shrink: 0; }
+
+/* Full-width adaptive weather layout when off-work countdown is hidden */
+.dash-row.single .weather-card { height: 64px; flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 14px; }
+.dash-row.single .wc-aqi-dual { display: none !important; }
+.dash-row.single .wc-left { width: auto; height: auto; flex: 0 1 auto; gap: 4px; justify-content: center; }
+.dash-row.single .wc-top { gap: 7px; }
+.dash-row.single .wc-icon svg { width: 28px; height: 28px; }
+.dash-row.single .wc-temp { font-size: 26px; letter-spacing: -0.8px; }
+.dash-row.single .wc-text { font-size: 13px; color: var(--text); flex: 0 1 auto; }
+.dash-row.single .wc-bottom { justify-content: flex-start; gap: 0; padding-left: 2px; }
+.dash-row.single .wc-city { font-size: 12px; }
+.dash-row.single .wc-range { font-size: 12px; }
+.dash-row.single .wc-range:not(:empty)::before { content: "·"; margin: 0 6px; color: var(--text-3); }
+.dash-row.single .wc-right { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 6px; min-width: 0; flex-shrink: 0; }
+.dash-row.single .wc-right-top { display: flex; align-items: center; gap: 6px; }
+.dash-row.single .wc-feels { font-size: 11.5px; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dash-row.single .wc-right-top .aqi-badge { font-size: 10.5px; padding: 2.5px 7px; }
+.dash-row.single .wc-right-bottom { font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* Color-Coded AQI Badges */
 .aqi-badge {
@@ -396,8 +419,9 @@ html, body {
   font-size: 10.5px;
 }
 .wp-day-name { color: var(--text-2); }
-.wp-day-temp { font-variant-numeric: tabular-nums; font-weight: 500; }
+.wp-day-temp { font-variant-numeric: tabular-nums; font-weight: 500; white-space: nowrap; }
 .wp-day-min { color: var(--text-3); }
+.wp-day-sep { color: var(--text-3); }
 .wp-divider { height: 1px; background: var(--border); margin: 10px 0 8px; }
 .wp-city-label { font-size: 11px; color: var(--text-2); margin-bottom: 6px; }
 .wp-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }

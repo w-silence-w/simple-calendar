@@ -46,14 +46,24 @@
     <!-- Row 2: Dual Dashboard Cards — Dynamic Weather (left) + Off-Work & Countdowns (right) -->
     <div class="dash-row" id="dashRow">
       <button type="button" class="dash-card weather-card w-partly" id="weatherPill" title="点击查看 4 日预报与切换城市">
-        <div class="wc-top">
-          <span class="wc-icon" id="weatherPillIcon"></span>
-          <span class="wc-temp" id="weatherPillTemp">--°</span>
-          <span class="wc-text" id="weatherPillText">--</span>
+        <div class="wc-left">
+          <div class="wc-top">
+            <span class="wc-icon" id="weatherPillIcon"></span>
+            <span class="wc-temp" id="weatherPillTemp">--°</span>
+            <span class="wc-text" id="weatherPillText">--</span>
+            <span class="aqi-badge hidden wc-aqi-dual" id="weatherPillAqi"></span>
+          </div>
+          <div class="wc-bottom">
+            <span class="wc-city" id="weatherPillCity">加载天气...</span>
+            <span class="wc-range" id="weatherPillRange"></span>
+          </div>
         </div>
-        <div class="wc-bottom">
-          <span class="wc-meta" id="weatherPillMeta">加载天气...</span>
-          <span class="aqi-badge hidden" id="weatherPillAqi"></span>
+        <div class="wc-right" id="weatherPillExtra">
+          <div class="wc-right-top">
+            <span class="wc-feels" id="weatherPillFeels"></span>
+            <span class="aqi-badge hidden" id="weatherPillAqiFull"></span>
+          </div>
+          <div class="wc-right-bottom" id="weatherPillStats"></div>
         </div>
       </button>
 
@@ -562,7 +572,7 @@
               <span class="al-grid"><i></i><i class="on"></i><i></i><i></i><i></i><i></i></span>
             </span>
             <div class="about-meta">
-              <div class="about-name">简单日历 <span class="ver-badge" id="appVersion">v1.6.0</span> <button type="button" class="upd-pill" id="checkUpdateBtn" title="检查 GitHub Releases 更新">检查更新</button></div>
+              <div class="about-name">简单日历 <span class="ver-badge" id="appVersion">v1.6.1</span> <button type="button" class="upd-pill" id="checkUpdateBtn" title="检查 GitHub Releases 更新">检查更新</button></div>
               <div class="about-sub">silence · silencew2018@gmail.com</div>
             </div>
           </div>
@@ -647,7 +657,7 @@
         <div class="qcd-head">
           <div class="upd-title-wrap">
             <span class="qcd-title" id="updModalTitle">发现新版本</span>
-            <span class="qcd-date-tag" id="updVerTag">v1.6.0</span>
+            <span class="qcd-date-tag" id="updVerTag">v1.6.1</span>
           </div>
           <button type="button" class="icon-btn upd-close-btn" id="updCloseBtn" title="关闭">×</button>
         </div>

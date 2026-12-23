@@ -66,7 +66,7 @@
     clockTimer: null,
     update: null,
     updatePollTimer: null,
-    version: "1.6.0",
+    version: "1.6.1",
     selectedColor: SWATCH_COLORS[0],
     pickerYear: new Date().getFullYear(),
     expandedEventIds: new Set(),
@@ -440,30 +440,45 @@
     card.className = `dash-card weather-card w-${iconKey}${isHot ? " w-hot" : ""}`;
 
     if (!w) {
-      $("weatherPillIcon").innerHTML = weatherIconSVG("partly", 20);
+      $("weatherPillIcon").innerHTML = weatherIconSVG("partly", 24);
       $("weatherPillTemp").textContent = "--°";
       $("weatherPillText").textContent = "";
-      $("weatherPillMeta").textContent = "加载天气...";
-      $("weatherPillAqi").classList.add("hidden");
+      $("weatherPillCity").textContent = "加载天气...";
+      $("weatherPillRange").textContent = "";
+      $("weatherPillAqi").className = "aqi-badge wc-aqi-dual hidden";
+      $("weatherPillAqiFull").className = "aqi-badge hidden";
+      $("weatherPillFeels").textContent = "";
+      $("weatherPillStats").textContent = "";
       return;
     }
 
-    $("weatherPillIcon").innerHTML = weatherIconSVG(w.icon, 20);
+    $("weatherPillIcon").innerHTML = weatherIconSVG(w.icon, 24);
     $("weatherPillTemp").textContent = `${Math.round(w.temp)}°`;
     $("weatherPillText").textContent = w.text || "";
 
     const todayStr = localDateStr();
     const todayForecast = (w.daily || []).find((x) => x.date === todayStr) || (w.daily || [])[0];
-    const hl = todayForecast ? ` ${Math.round(todayForecast.tempMin)}°/${Math.round(todayForecast.tempMax)}°` : "";
-    $("weatherPillMeta").textContent = `${w.city}${hl}`;
+    $("weatherPillCity").textContent = w.city || "";
+    $("weatherPillRange").textContent = todayForecast ? `${Math.round(todayForecast.tempMin)}° - ${Math.round(todayForecast.tempMax)}°` : "";
 
     const aqiEl = $("weatherPillAqi");
+    const aqiFullEl = $("weatherPillAqiFull");
     if (w.aqi > 0 && w.aqiLevel > 0) {
-      aqiEl.className = `aqi-badge aqi-${w.aqiLevel}`;
-      aqiEl.textContent = `${aqiShortName(w.aqiName)} ${w.aqi}`;
+      const aqiTxt = `${aqiShortName(w.aqiName)} ${w.aqi}`;
+      aqiEl.className = `aqi-badge wc-aqi-dual aqi-${w.aqiLevel}`;
+      aqiEl.textContent = aqiTxt;
+      aqiFullEl.className = `aqi-badge aqi-${w.aqiLevel}`;
+      aqiFullEl.textContent = aqiTxt;
     } else {
-      aqiEl.className = "aqi-badge hidden";
+      aqiEl.className = "aqi-badge wc-aqi-dual hidden";
+      aqiFullEl.className = "aqi-badge hidden";
     }
+
+    $("weatherPillFeels").textContent = Number.isFinite(w.feelsLike) ? `体感 ${Math.round(w.feelsLike)}°` : "";
+    const cardStats = [`湿度 ${w.humidity}%`];
+    if (w.windDir && w.windPower) cardStats.push(`${w.windDir} ${w.windPower}级`);
+    else if (w.windSpeed) cardStats.push(`风速 ${Math.round(w.windSpeed)} km/h`);
+    $("weatherPillStats").textContent = cardStats.join(" · ");
 
     // Popover details
     $("wpIcon").innerHTML = weatherIconSVG(w.icon, 32);
@@ -510,7 +525,7 @@
       el.innerHTML = `
         <span class="wp-day-name">${label}</span>
         <span>${weatherIconSVG(item.icon, 18)}</span>
-        <span class="wp-day-temp"><span class="wp-day-min">${Math.round(item.tempMin)}°/</span>${Math.round(item.tempMax)}°</span>
+        <span class="wp-day-temp"><span class="wp-day-min">${Math.round(item.tempMin)}°</span><span class="wp-day-sep"> - </span>${Math.round(item.tempMax)}°</span>
         ${aqiTiny}
       `;
       dailyBox.appendChild(el);
@@ -1687,7 +1702,7 @@
     state.weather = data.weather || null;
     state.timeSync = data.timeSync || null;
     state.update = data.update || null;
-    state.version = data.version || "1.6.0";
+    state.version = data.version || "1.6.1";
     $("appVersion").textContent = `v${state.version}`;
     renderSettingsControls();
     renderSubscriptions();
@@ -2464,7 +2479,7 @@
         state.settings = res.settings || state.settings;
         if (res.timeSync) state.timeSync = res.timeSync;
         renderSettingsControls();
-        updateClock();
+        if (state.clockTimer !== null) { stopClockTimer(); startClockTimer(); } else { updateClock(); }
         if (desired) {
           const elevated = state.timeSync && state.timeSync.isElevated;
           showToast(elevated ? "已开启自动校时（管理员模式，免弹窗）" : "已开启自动校时（后台静默同步，后续免弹窗）");
@@ -2484,7 +2499,7 @@
       try {
         state.timeSync = await api("/api/time/sync", { method: "POST" });
         renderTimeSyncStatus();
-        updateClock();
+        if (state.clockTimer !== null) { stopClockTimer(); startClockTimer(); } else { updateClock(); }
         showToast("系统时间已与网络校准");
       } catch (e) { showToast(e.message, true); }
       finally { btn.disabled = false; btn.textContent = "校准"; }
@@ -2580,15 +2595,25 @@
     });
   }
 
+  function scheduleNextClockTick() {
+    const now = new Date();
+    const delay = Math.max(16, 1000 - now.getMilliseconds() + 4);
+    state.clockTimer = setTimeout(() => {
+      state.clockTimer = null;
+      updateClock();
+      scheduleNextClockTick();
+    }, delay);
+  }
+
   function startClockTimer() {
     if (state.clockTimer !== null) return;
     updateClock();
-    state.clockTimer = setInterval(updateClock, 1000);
+    scheduleNextClockTick();
   }
 
   function stopClockTimer() {
     if (state.clockTimer !== null) {
-      clearInterval(state.clockTimer);
+      clearTimeout(state.clockTimer);
       state.clockTimer = null;
     }
   }
