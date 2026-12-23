@@ -129,3 +129,9 @@ windres.exe --preprocessor=cpp --preprocessor-arg=-E --preprocessor-arg=-xc-head
 $env:CGO_ENABLED="0"
 go build -trimpath -ldflags="-H=windowsgui -s -w" -o "简单日历.exe" .
 ```
+
+---
+
+## 开源协议
+
+本项目基于 [MIT License](LICENSE) 开源。
