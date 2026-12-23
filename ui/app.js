@@ -64,7 +64,9 @@
     customAccentHex: "#e11d48",
     customAccentSaveTimer: null,
     clockTimer: null,
-    version: "1.5.5",
+    update: null,
+    updatePollTimer: null,
+    version: "1.6.0",
     selectedColor: SWATCH_COLORS[0],
     pickerYear: new Date().getFullYear(),
     expandedEventIds: new Set(),
@@ -1622,6 +1624,9 @@
     $("weatherPopover").classList.add("hidden");
     $("ymPopover").classList.add("hidden");
     if (state.drawerOpen) closeDrawer(instant);
+    if (!state.update || state.update.state !== "restarting") {
+      closeUpdateModal();
+    }
 
     const now = new Date();
     const nowStr = localDateStr(now);
@@ -1681,13 +1686,159 @@
     state.subscriptions = data.subscriptions || [];
     state.weather = data.weather || null;
     state.timeSync = data.timeSync || null;
-    state.version = data.version || "1.5.5";
+    state.update = data.update || null;
+    state.version = data.version || "1.6.0";
     $("appVersion").textContent = `v${state.version}`;
     renderSettingsControls();
     renderSubscriptions();
     renderWeather();
     renderCountdownCard();
     renderTimeSyncStatus();
+    renderUpdateState();
+  }
+
+  function formatBytes(n) {
+    const v = Number(n) || 0;
+    if (v <= 0) return "0 B";
+    if (v < 1024) return `${v} B`;
+    if (v < 1024 * 1024) return `${(v / 1024).toFixed(0)} KB`;
+    return `${(v / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  function isUpdateBusy(st) {
+    return !!st && (st.state === "downloading" || st.state === "verifying" || st.state === "restarting");
+  }
+
+  function startUpdatePolling() {
+    if (state.updatePollTimer !== null) return;
+    state.updatePollTimer = setInterval(async () => {
+      try {
+        const st = await api("/api/update/status");
+        if (st) {
+          state.update = st;
+          renderUpdateState();
+          if (!isUpdateBusy(st)) stopUpdatePolling();
+        }
+      } catch { /* ignore transient poll errors */ }
+    }, 350);
+  }
+
+  function stopUpdatePolling() {
+    if (state.updatePollTimer !== null) {
+      clearInterval(state.updatePollTimer);
+      state.updatePollTimer = null;
+    }
+  }
+
+  function openUpdateModal() {
+    renderUpdateState();
+    $("updateModalBackdrop").classList.remove("hidden");
+  }
+
+  function closeUpdateModal() {
+    const el = $("updateModalBackdrop");
+    if (el) el.classList.add("hidden");
+  }
+
+  function renderUpdateState() {
+    const st = state.update;
+    const dot = $("settingsUpdateDot");
+    const btn = $("checkUpdateBtn");
+    const modalOpen = !$("updateModalBackdrop").classList.contains("hidden");
+    const hasUpdate = !!(st && st.hasUpdate);
+    const busy = isUpdateBusy(st);
+
+    if (dot) dot.classList.toggle("hidden", !hasUpdate && !busy);
+    if (btn) {
+      btn.classList.toggle("has-update", hasUpdate || busy);
+      if (st && st.state === "checking") {
+        btn.textContent = "检查中...";
+        btn.disabled = true;
+      } else if (st && st.state === "downloading") {
+        btn.textContent = `下载 ${st.progress || 0}%`;
+        btn.disabled = false;
+      } else if (st && st.state === "verifying") {
+        btn.textContent = "校验中...";
+        btn.disabled = false;
+      } else if (st && st.state === "restarting") {
+        btn.textContent = "重启中...";
+        btn.disabled = true;
+      } else if (hasUpdate) {
+        btn.textContent = `新版本 v${st.latestVersion}`;
+        btn.disabled = false;
+      } else {
+        btn.textContent = "检查更新";
+        btn.disabled = false;
+      }
+    }
+
+    if (!st) return;
+
+    const verLabel = st.latestVersion ? `v${st.latestVersion}` : `v${state.version}`;
+    $("updVerTag").textContent = verLabel;
+
+    let title = "软件更新";
+    if (st.state === "downloading") title = "正在下载更新";
+    else if (st.state === "verifying") title = "正在校验安装包";
+    else if (st.state === "restarting") title = "更新完成，正在重启";
+    else if (hasUpdate) title = "发现新版本";
+    else if (st.state === "error") title = "更新异常";
+    $("updModalTitle").textContent = title;
+
+    const metaParts = [`当前 v${st.currentVersion || state.version}`];
+    if (st.assetSize > 0) metaParts.push(formatBytes(st.assetSize));
+    if (st.publishedAt) metaParts.push(st.publishedAt.slice(0, 10));
+    $("updMeta").textContent = metaParts.join(" · ");
+
+    const notesEl = $("updNotes");
+    notesEl.textContent = st.releaseNotes ? st.releaseNotes : "暂无更新说明，可前往 GitHub Releases 查看详情。";
+
+    const progBox = $("updProgressBox");
+    const progFill = $("updProgressFill");
+    const progText = $("updProgressText");
+    if (busy) {
+      progBox.classList.remove("hidden");
+      const pct = Math.max(0, Math.min(100, Number(st.progress) || 0));
+      progFill.style.width = `${pct}%`;
+      if (st.state === "downloading") {
+        progText.textContent = st.totalBytes > 0
+          ? `已下载 ${formatBytes(st.downloadedBytes)} / ${formatBytes(st.totalBytes)} (${pct}%)`
+          : `已下载 ${formatBytes(st.downloadedBytes)}`;
+      } else if (st.state === "verifying") {
+        progText.textContent = "正在验证文件完整性...";
+      } else {
+        progText.textContent = "即将自动重启至新版本...";
+      }
+      if (!document.hidden && modalOpen) startUpdatePolling();
+    } else {
+      progBox.classList.add("hidden");
+      stopUpdatePolling();
+    }
+
+    const errBox = $("updErrorBox");
+    if (st.state === "error" && st.error) {
+      errBox.classList.remove("hidden");
+      $("updErrorText").textContent = st.error;
+    } else {
+      errBox.classList.add("hidden");
+    }
+
+    const applyBtn = $("updApplyBtn");
+    const openBtn = $("updOpenReleaseBtn");
+    $("updCloseBtn").disabled = st.state === "restarting";
+    openBtn.disabled = st.state === "restarting";
+
+    if (busy) {
+      applyBtn.disabled = true;
+      applyBtn.textContent = st.state === "verifying" ? "校验中..." : st.state === "restarting" ? "重启中..." : "下载中...";
+      applyBtn.classList.remove("hidden");
+    } else if (hasUpdate && st.downloadUrl && st.canSelfUpdate !== false) {
+      applyBtn.disabled = false;
+      applyBtn.textContent = st.state === "error" ? "重试更新" : "立即更新";
+      applyBtn.classList.remove("hidden");
+    } else {
+      applyBtn.classList.add("hidden");
+    }
   }
 
   async function switchWeatherCity(opt) {
@@ -2341,10 +2492,71 @@
 
     $("quitAppBtn").addEventListener("click", async () => { try { await api("/api/app/quit", { method: "POST" }); } catch {} });
 
+    $("checkUpdateBtn").addEventListener("click", async () => {
+      if (state.update && (state.update.hasUpdate || isUpdateBusy(state.update))) {
+        openUpdateModal();
+        return;
+      }
+      const btn = $("checkUpdateBtn");
+      btn.disabled = true;
+      btn.textContent = "检查中...";
+      try {
+        const st = await api("/api/update/check", { method: "POST" });
+        state.update = st;
+        renderUpdateState();
+        if (st && st.hasUpdate) {
+          openUpdateModal();
+        } else {
+          showToast(`当前已是最新版本 (v${(st && st.currentVersion) || state.version})`);
+        }
+      } catch (e) {
+        try {
+          state.update = await api("/api/update/status");
+        } catch {}
+        renderUpdateState();
+        showToast(e.message, true);
+      } finally {
+        btn.disabled = false;
+        renderUpdateState();
+      }
+    });
+    $("updCloseBtn").addEventListener("click", () => {
+      if (state.update && state.update.state === "restarting") return;
+      closeUpdateModal();
+    });
+    $("updateModalBackdrop").addEventListener("click", (e) => {
+      if (e.target === $("updateModalBackdrop") && (!state.update || state.update.state !== "restarting")) {
+        closeUpdateModal();
+      }
+    });
+    $("updOpenReleaseBtn").addEventListener("click", async () => {
+      try {
+        await api("/api/update/open-release", { method: "POST" });
+      } catch (e) {
+        showToast(e.message, true);
+      }
+    });
+    $("updApplyBtn").addEventListener("click", async () => {
+      try {
+        const st = await api("/api/update/apply", { method: "POST" });
+        state.update = st;
+        renderUpdateState();
+        startUpdatePolling();
+      } catch (e) {
+        try { state.update = await api("/api/update/status"); } catch {}
+        renderUpdateState();
+        showToast(e.message, true);
+      }
+    });
+
     document.addEventListener("keydown", (e) => {
       const tag = (document.activeElement && document.activeElement.tagName) || "";
       const inInput = tag === "INPUT" || tag === "TEXTAREA";
       if (e.key === "Escape") {
+        if (!$("updateModalBackdrop").classList.contains("hidden")) {
+          if (!state.update || state.update.state !== "restarting") closeUpdateModal();
+          return;
+        }
         if (!$("quickCdBackdrop").classList.contains("hidden")) { closeQuickCountdownModal(); return; }
         if (!$("dayContextMenu").classList.contains("hidden")) { closeDayContextMenu(); return; }
         if (!$("wkTimePicker").classList.contains("hidden")) { closeTimePicker(); return; }
@@ -2383,6 +2595,7 @@
 
   window.__onPopupHidden = () => {
     stopClockTimer();
+    stopUpdatePolling();
     resetToDefaultView(true);
   };
 
@@ -2393,6 +2606,7 @@
     void shell.offsetWidth;
     shell.classList.add("entering");
     startClockTimer();
+    if (isUpdateBusy(state.update)) startUpdatePolling();
     const nowStr = localDateStr();
     if (!state.today || state.today.date !== nowStr) {
       await refreshBootstrap();
@@ -2434,6 +2648,14 @@
       } catch {}
     } else if (eventType === "data_updated") {
       try { await refreshBootstrap(); await loadMonth(state.viewYear, state.viewMonth); } catch {}
+    } else if (eventType === "update_status") {
+      try {
+        const st = await api("/api/update/status");
+        if (st) {
+          state.update = st;
+          renderUpdateState();
+        }
+      } catch {}
     }
   };
 

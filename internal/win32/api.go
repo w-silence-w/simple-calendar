@@ -3,7 +3,10 @@
 package win32
 
 import (
+	"fmt"
+	"net/url"
 	"runtime/debug"
+	"strings"
 	"syscall"
 	"unsafe"
 
@@ -59,6 +62,7 @@ const (
 
 	// SW / SWP
 	SW_HIDE       = 0
+	SW_SHOWNORMAL = 1
 	SW_SHOW       = 5
 	SWP_NOSIZE    = 0x0001
 	SWP_NOMOVE    = 0x0002
@@ -255,6 +259,7 @@ var (
 	procDwmSetWindowAttribute        = dwmapi.NewProc("DwmSetWindowAttribute")
 
 	procShell_NotifyIconW = shell32.NewProc("Shell_NotifyIconW")
+	procShellExecuteW     = shell32.NewProc("ShellExecuteW")
 
 	procGetModuleHandleW        = kernel32.NewProc("GetModuleHandleW")
 	procGetCurrentThreadId      = kernel32.NewProc("GetCurrentThreadId")
@@ -493,4 +498,29 @@ func TrimProcessMemory() {
 			_, _, _ = procSetProcessWorkingSetSize.Call(h, ^uintptr(0), ^uintptr(0))
 		}
 	}
+}
+
+// OpenURL opens an http/https URL in the user's default Windows browser via ShellExecuteW.
+func OpenURL(rawURL string) error {
+	trimmed := strings.TrimSpace(rawURL)
+	u, err := url.Parse(trimmed)
+	if err != nil || u.Host == "" {
+		return fmt.Errorf("invalid URL: %s", rawURL)
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return fmt.Errorf("unsupported URL scheme: %s", u.Scheme)
+	}
+	verbPtr := utf16Ptr("open")
+	urlPtr := utf16Ptr(trimmed)
+	r, _, callErr := procShellExecuteW.Call(
+		0,
+		uintptr(unsafe.Pointer(verbPtr)),
+		uintptr(unsafe.Pointer(urlPtr)),
+		0, 0, SW_SHOWNORMAL,
+	)
+	if r <= 32 {
+		return fmt.Errorf("ShellExecuteW failed (%d): %w", r, callErr)
+	}
+	return nil
 }

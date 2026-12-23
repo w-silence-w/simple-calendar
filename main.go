@@ -16,6 +16,7 @@ import (
 	"jianli/internal/server"
 	"jianli/internal/store"
 	"jianli/internal/timesync"
+	"jianli/internal/updater"
 	"jianli/internal/weather"
 	"jianli/internal/win32"
 	"jianli/ui"
@@ -41,6 +42,7 @@ func main() {
 	autoSyncTime := flag.Bool("auto-sync-time", false, "elevated helper: sync Windows clock via NTP only if offset >= 500ms")
 	installAutoNTP := flag.Bool("install-auto-ntp", false, "elevated helper: register scheduled task for silent auto NTP sync")
 	uninstallAutoNTP := flag.Bool("uninstall-auto-ntp", false, "elevated helper: remove scheduled task for auto NTP sync")
+	waitPID := flag.Int("wait-pid", 0, "internal: wait for previous process PID to exit before startup")
 	flag.Parse()
 
 	// Headless helper invoked via UAC RunAs to apply NTP time to Windows system clock
@@ -99,6 +101,13 @@ func main() {
 
 	win32.EnableDPIAwareness()
 
+	if *waitPID > 0 {
+		updater.WaitForProcessExit(*waitPID, 15*time.Second)
+		updater.CleanupOldBinary()
+	} else {
+		go updater.CleanupOldBinary()
+	}
+
 	// Single-instance check
 	mutexName, _ := windows.UTF16PtrFromString(singleInstanceMutexName)
 	mutex, err := windows.CreateMutex(nil, false, mutexName)
@@ -143,12 +152,19 @@ func main() {
 	var netWatcher *win32.NetworkWatcher
 	stopBg := make(chan struct{})
 
+	updaterSvc := updater.NewService(server.AppVersion, func(_ updater.Status) {
+		if appWin != nil {
+			appWin.PostNotifyUI("update_status")
+		}
+	})
+
 	coord := newSyncCoordinator(
 		st,
 		holidays,
 		icsMgr,
 		weatherSvc,
 		timeSvc,
+		updaterSvc,
 		func(eventType string) {
 			if appWin != nil {
 				appWin.PostNotifyUI(eventType)
@@ -208,10 +224,12 @@ func main() {
 		},
 		RestartExplorer: win32.RestartExplorer,
 		SetAutoTimeSync: timesync.SetAutoTimeSyncEnabled,
+		OpenURL:         win32.OpenURL,
 	})
 	if err != nil {
 		log.Fatalf("init server failed: %v", err)
 	}
+	apiSrv.SetUpdater(updaterSvc)
 
 	url, err := apiSrv.Start()
 	if err != nil {

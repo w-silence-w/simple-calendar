@@ -3,7 +3,7 @@
 小而美的 Windows 10/11 任务栏日历，单文件免安装、约 4.2 MB、零广告、免登录、低内存常驻。
 
 - **作者**：silence（`silencew2018@gmail.com`）
-- **当前版本**：`v1.5.5`
+- **当前版本**：`v1.6.0`
 - **运行环境**：Windows 10 / 11（64 位），复用系统内置 Microsoft Edge WebView2 Runtime（Win10 如未安装，可从微软官网获取 WebView2 Evergreen Runtime）
 
 ---
@@ -60,8 +60,9 @@
 - **离线可用 & 智能同步**：断网时日历、农历、待办、倒数日与已缓存节假日/天气均正常使用；内置原生网络状态与休眠唤醒监听，启动失败会自动退避重试（`15s → 30s → 60s → 5m → 30m`），联网恢复或休眠唤醒后自动补齐（常规频率：天气 30 分钟、ICS 6 小时、NTP 6 小时、节假日 24 小时）。
 - **NTP 网络校时（支持静默自动校时）**：内置阿里云 / 腾讯云等 NTP 服务器检测本机时间偏差，支持手动一键校准；开启 **「自动」** 后，在管理员模式下直接零弹窗校时，普通用户模式下仅需一次授权注册 Windows 原生计划任务（登录、联网、唤醒及每 6 小时偏差 ≥ 0.5 秒时静默校准，后续免弹窗）。
 
-### 轻量低内存常驻
+### 轻量低内存常驻与自动更新
 - **隐藏自动休眠**：窗口隐藏 3 秒（静默启动 6 秒）后自动暂停前端时钟定时器、延迟并去重后台 UI 刷新、挂起 WebView2 渲染进程（`ICoreWebView2_3.TrySuspend`）并修剪空闲内存；禁用不需要的 Edge 后台组件与 GPU 显存开销，再次弹出无感恢复。
+- **GitHub Releases 一键更新**：每天后台静默检查最新版本（也可在设置底部点击「检查更新」）；支持在弹窗内查看更新日志、流式下载、原生 BCrypt SHA-256 校验、无感热替换重启，并在无写权限或下载失败时一键回退浏览器打开 Releases 页面。
 
 ---
 
@@ -128,6 +129,15 @@ windres.exe --preprocessor=cpp --preprocessor-arg=-E --preprocessor-arg=-xc-head
 # 编译单文件无黑框发布版
 $env:CGO_ENABLED="0"
 go build -trimpath -ldflags="-H=windowsgui -s -w" -o "简单日历.exe" .
+```
+
+### 自动发布 GitHub Release
+
+仓库已配置 [release.yml](.github/workflows/release.yml)，推送版本标签即可自动完成测试、编译、生成 `SHA256SUMS.txt` 并发布：
+
+```powershell
+git tag v1.6.0
+git push origin v1.6.0
 ```
 
 ---

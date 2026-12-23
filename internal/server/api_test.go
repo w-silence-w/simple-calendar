@@ -13,6 +13,7 @@ import (
 	"jianli/internal/ics"
 	"jianli/internal/netutil"
 	"jianli/internal/store"
+	"jianli/internal/updater"
 )
 
 func TestAPIAuthAndEndpoints(t *testing.T) {
@@ -331,5 +332,74 @@ func TestAutoTimeSyncAPI(t *testing.T) {
 	if respOK.Status != 200 || !calledVal || !st.GetSettings().AutoTimeSync {
 		t.Fatalf("expected 200 and AutoTimeSync=true, got status=%d called=%v saved=%v body=%s",
 			respOK.Status, calledVal, st.GetSettings().AutoTimeSync, string(respOK.Body))
+	}
+}
+
+func TestUpdaterAPI(t *testing.T) {
+	st, err := store.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore failed: %v", err)
+	}
+	hs := calendar.NewHolidayService(st.CacheDir())
+	mgr := ics.NewManager(st)
+	var openedURL string
+	srv, err := New(st, hs, mgr, nil, nil, nil, Callbacks{
+		OpenURL: func(rawURL string) error {
+			openedURL = rawURL
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("New server failed: %v", err)
+	}
+
+	doReq := func(method, rawTarget string) *Response {
+		u, _ := url.Parse(rawTarget)
+		return srv.Dispatch(&Request{
+			Method:  method,
+			Path:    u.Path,
+			Headers: map[string]string{"x-app-token": srv.Token()},
+			Context: context.Background(),
+		})
+	}
+
+	// Without updater service attached
+	if resp := doReq("POST", "/api/update/check"); resp.Status != 500 {
+		t.Fatalf("expected 500 when updater is nil, got %d", resp.Status)
+	}
+
+	srv.SetUpdater(updater.NewService(AppVersion, nil))
+
+	respStatus := doReq("GET", "/api/update/status")
+	if respStatus.Status != 200 {
+		t.Fatalf("expected 200 /api/update/status, got %d", respStatus.Status)
+	}
+	var ust updater.Status
+	if err := json.Unmarshal(respStatus.Body, &ust); err != nil {
+		t.Fatalf("unmarshal update status failed: %v", err)
+	}
+	if ust.CurrentVersion != AppVersion || ust.State != "idle" {
+		t.Fatalf("unexpected initial update status: %+v", ust)
+	}
+
+	// Bootstrap includes update object
+	respBoot := doReq("GET", "/api/bootstrap")
+	if respBoot.Status != 200 {
+		t.Fatalf("expected 200 /api/bootstrap, got %d", respBoot.Status)
+	}
+	var boot map[string]any
+	if err := json.Unmarshal(respBoot.Body, &boot); err != nil || boot["update"] == nil {
+		t.Fatalf("expected bootstrap to include update field, err=%v", err)
+	}
+
+	// Apply without available update returns 400
+	if resp := doReq("POST", "/api/update/apply"); resp.Status != 400 {
+		t.Fatalf("expected 400 apply with no update, got %d: %s", resp.Status, string(resp.Body))
+	}
+
+	// Open release page delegates to OpenURL callback
+	respOpen := doReq("POST", "/api/update/open-release")
+	if respOpen.Status != 200 || openedURL != updater.ReleasesPageURL {
+		t.Fatalf("expected 200 open-release to %s, got status=%d url=%q", updater.ReleasesPageURL, respOpen.Status, openedURL)
 	}
 }

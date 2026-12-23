@@ -11,6 +11,7 @@ import (
 	"jianli/internal/ics"
 	"jianli/internal/store"
 	"jianli/internal/timesync"
+	"jianli/internal/updater"
 	"jianli/internal/weather"
 )
 
@@ -35,6 +36,7 @@ type syncCoordinator struct {
 	icsMgr        *ics.Manager
 	weatherSvc    *weather.Service
 	timeSvc       *timesync.Service
+	updaterSvc    *updater.Service
 	notifyUI      func(string)
 	updateDayIcon func(int)
 
@@ -44,18 +46,22 @@ type syncCoordinator struct {
 	holidaysOK    bool
 	icsOK         bool
 	ntpOK         bool
+	updateOK      bool
 	weatherFails  int
 	holidaysFails int
 	icsFails      int
 	ntpFails      int
+	updateFails   int
 	lastWeatherAt time.Time
 	lastHolidayAt time.Time
 	lastICSAt     time.Time
 	lastNTPAt     time.Time
+	lastUpdateAt  time.Time
 	weatherBusy   bool
 	holidaysBusy  bool
 	icsBusy       bool
 	ntpBusy       bool
+	updateBusy    bool
 }
 
 func newSyncCoordinator(
@@ -64,6 +70,7 @@ func newSyncCoordinator(
 	icsMgr *ics.Manager,
 	weatherSvc *weather.Service,
 	timeSvc *timesync.Service,
+	updaterSvc *updater.Service,
 	notifyUI func(string),
 	updateDayIcon func(int),
 ) *syncCoordinator {
@@ -73,6 +80,7 @@ func newSyncCoordinator(
 		icsMgr:        icsMgr,
 		weatherSvc:    weatherSvc,
 		timeSvc:       timeSvc,
+		updaterSvc:    updaterSvc,
 		notifyUI:      notifyUI,
 		updateDayIcon: updateDayIcon,
 		lastDate:      time.Now().Format("2006-01-02"),
@@ -116,6 +124,7 @@ func (c *syncCoordinator) TriggerAll(force bool) {
 	runNTP := force || !c.ntpOK || now.Sub(c.lastNTPAt) >= 2*time.Minute
 	runHolidays := force || !c.holidaysOK || now.Sub(c.lastHolidayAt) >= 6*time.Hour
 	runICS := force || !c.icsOK || now.Sub(c.lastICSAt) >= 10*time.Minute
+	runUpdate := c.updaterSvc != nil && (c.lastUpdateAt.IsZero() || (!c.updateOK && now.Sub(c.lastUpdateAt) >= 5*time.Minute) || (force && now.Sub(c.lastUpdateAt) >= 30*time.Minute))
 	c.mu.Unlock()
 
 	if runHolidays {
@@ -129,6 +138,9 @@ func (c *syncCoordinator) TriggerAll(force bool) {
 	}
 	if runNTP {
 		c.launchNTP()
+	}
+	if runUpdate {
+		c.launchUpdateCheck()
 	}
 }
 
@@ -150,6 +162,13 @@ func (c *syncCoordinator) Tick(now time.Time) {
 	runHolidays := !c.lastHolidayAt.IsZero() && (
 		(c.holidaysOK && now.Sub(c.lastHolidayAt) >= 24*time.Hour) ||
 			(!c.holidaysOK && now.Sub(c.lastHolidayAt) >= nextRetryDelay(c.holidaysFails)))
+	updRetry := nextRetryDelay(c.updateFails)
+	if updRetry < 5*time.Minute {
+		updRetry = 5 * time.Minute
+	}
+	runUpdate := c.updaterSvc != nil && !c.lastUpdateAt.IsZero() && (
+		(c.updateOK && now.Sub(c.lastUpdateAt) >= 24*time.Hour) ||
+			(!c.updateOK && now.Sub(c.lastUpdateAt) >= updRetry))
 	c.mu.Unlock()
 
 	if runWeather {
@@ -163,6 +182,9 @@ func (c *syncCoordinator) Tick(now time.Time) {
 	}
 	if runHolidays {
 		c.launchHolidays()
+	}
+	if runUpdate {
+		c.launchUpdateCheck()
 	}
 }
 
@@ -299,6 +321,39 @@ func (c *syncCoordinator) launchNTP() {
 
 		if err == nil && c.notifyUI != nil {
 			c.notifyUI("data_updated")
+		}
+	}()
+}
+
+func (c *syncCoordinator) launchUpdateCheck() {
+	c.mu.Lock()
+	if c.updaterSvc == nil || c.updateBusy {
+		c.mu.Unlock()
+		return
+	}
+	c.updateBusy = true
+	c.lastUpdateAt = time.Now()
+	c.mu.Unlock()
+
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		st, err := c.updaterSvc.Check(ctx, false)
+		cancel()
+
+		c.mu.Lock()
+		c.updateBusy = false
+		c.lastUpdateAt = time.Now()
+		if err == nil {
+			c.updateOK = true
+			c.updateFails = 0
+		} else {
+			c.updateOK = false
+			c.updateFails++
+		}
+		c.mu.Unlock()
+
+		if err == nil && st.HasUpdate && c.notifyUI != nil {
+			c.notifyUI("update_status")
 		}
 	}()
 }

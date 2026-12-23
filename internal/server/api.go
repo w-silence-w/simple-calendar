@@ -15,10 +15,11 @@ import (
 	"jianli/internal/netutil"
 	"jianli/internal/store"
 	"jianli/internal/timesync"
+	"jianli/internal/updater"
 	"jianli/internal/weather"
 )
 
-const AppVersion = "1.5.5"
+var AppVersion = "1.6.0"
 
 type ClockFormatInfo struct {
 	Preset               string `json:"preset"`
@@ -42,6 +43,7 @@ type Callbacks struct {
 	ApplyTaskbarSeconds func(enabled bool, savedOrig string) (ClockFormatInfo, error)
 	RestartExplorer     func() error
 	SetAutoTimeSync     func(enabled bool) error
+	OpenURL             func(rawURL string) error
 }
 
 type Server struct {
@@ -50,11 +52,16 @@ type Server struct {
 	ics      *ics.Manager
 	weather  *weather.Service
 	timesync *timesync.Service
+	updater  *updater.Service
 	uiFS     fs.FS
 	cb       Callbacks
 	token    string
 	mini     *miniHTTPServer
 	url      string
+}
+
+func (s *Server) SetUpdater(u *updater.Service) {
+	s.updater = u
 }
 
 func New(st *store.Store, holidays *calendar.HolidayService, icsMgr *ics.Manager, weatherSvc *weather.Service, timeSvc *timesync.Service, uiFS fs.FS, cb Callbacks) (*Server, error) {
@@ -244,6 +251,45 @@ func (s *Server) handleAPI(r *Request) *Response {
 			s.cb.OnQuitApp()
 		}
 		return jsonResp(200, map[string]bool{"ok": true})
+	case p == "update/status" && r.Method == "GET":
+		if s.updater == nil {
+			return jsonResp(200, nil)
+		}
+		return jsonResp(200, s.updater.Status())
+	case p == "update/check" && r.Method == "POST":
+		if s.updater == nil {
+			return jsonResp(500, map[string]string{"error": "当前未启用更新服务"})
+		}
+		ctx, cancel := context.WithTimeout(r.Context, 15*time.Second)
+		defer cancel()
+		st, err := s.updater.Check(ctx, true)
+		if err != nil {
+			return jsonResp(502, map[string]any{"error": err.Error(), "status": st})
+		}
+		return jsonResp(200, st)
+	case p == "update/apply" && r.Method == "POST":
+		if s.updater == nil {
+			return jsonResp(500, map[string]string{"error": "当前未启用更新服务"})
+		}
+		st, err := s.updater.StartApply(s.cb.OnQuitApp)
+		if err != nil {
+			return jsonResp(400, map[string]any{"error": err.Error(), "status": st})
+		}
+		return jsonResp(202, st)
+	case p == "update/open-release" && r.Method == "POST":
+		if s.cb.OpenURL == nil {
+			return jsonResp(500, map[string]string{"error": "当前环境不支持打开浏览器"})
+		}
+		target := updater.ReleasesPageURL
+		if s.updater != nil {
+			if u := strings.TrimSpace(s.updater.Status().ReleaseURL); u != "" {
+				target = u
+			}
+		}
+		if err := s.cb.OpenURL(target); err != nil {
+			return jsonResp(500, map[string]string{"error": "打开浏览器失败：" + err.Error()})
+		}
+		return jsonResp(200, map[string]any{"ok": true, "url": target})
 	default:
 		return jsonResp(404, map[string]string{"error": "not found"})
 	}
@@ -357,6 +403,10 @@ func (s *Server) handleBootstrap() *Response {
 	if s.timesync != nil {
 		tStatus = s.timesync.Status()
 	}
+	var uStatus any
+	if s.updater != nil {
+		uStatus = s.updater.Status()
+	}
 	return jsonResp(200, map[string]any{
 		"today":            todayInfo,
 		"settings":         settings,
@@ -370,6 +420,7 @@ func (s *Server) handleBootstrap() *Response {
 		"holidayYears":     s.holidays.CachedYears(),
 		"weather":          wData,
 		"timeSync":         tStatus,
+		"update":           uStatus,
 		"version":          AppVersion,
 	})
 }
