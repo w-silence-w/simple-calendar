@@ -1,0 +1,11 @@
+# 编译产物（建议通过 GitHub Releases 分发）
+*.exe
+*.zip
+*.7z
+
+# 本地运行/便携模式数据与临时文件
+/data/
+jianli.portable
+*.corrupt
+*.log
+*.tmp

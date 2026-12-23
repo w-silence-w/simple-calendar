@@ -1,0 +1,2454 @@
+(() => {
+  const SWATCH_COLORS = ["#22c55e", "#4d8eff", "#f59e0b", "#ec4899", "#a855f7", "#06b6d4"];
+  const WEEKDAYS_CN = ["", "周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+  const WD_SHORT = ["", "一", "二", "三", "四", "五", "六", "日"];
+  const QUICK_CITIES = [
+    { source: "qq", name: "北京", province: "北京", city: "北京" },
+    { source: "qq", name: "上海", province: "上海", city: "上海" },
+    { source: "qq", name: "广州", province: "广东", city: "广州" },
+    { source: "qq", name: "深圳", province: "广东", city: "深圳" },
+    { source: "qq", name: "杭州", province: "浙江", city: "杭州" },
+    { source: "qq", name: "成都", province: "四川", city: "成都" },
+  ];
+
+  const state = {
+    today: null,
+    settings: {
+      theme: "system",
+      accentColor: "system",
+      takeoverTaskbarClock: true,
+      enableHotkey: true,
+      autostart: false,
+      pinned: false,
+      showSeconds: true,
+      weatherEnabled: true,
+      weatherProvince: "",
+      weatherCity: "",
+      weatherCounty: "",
+      agendaExpanded: false,
+      workEnabled: true,
+      workStart: "09:00",
+      workEnd: "18:00",
+      workRestMode: "double",
+      workSingleRestDay: 7,
+      workAltBigWeekAnchor: "2026-12-21",
+      workCustomRestDays: [6, 7],
+      workRespectHolidays: true,
+      autoTimeSync: false,
+    },
+    workToday: null,
+    countdown: null,
+    upcomingHolidays: [],
+    countdowns: [],
+    cdDraftDate: "",
+    dpYear: new Date().getFullYear(),
+    dpMonth: new Date().getMonth() + 1,
+    tpTarget: null,
+    tpHour: 9,
+    tpMin: 0,
+    ctxDay: null,
+    qcdDate: "",
+    qcdColor: SWATCH_COLORS[0],
+    viewYear: new Date().getFullYear(),
+    viewMonth: new Date().getMonth() + 1,
+    selectedDate: "",
+    monthData: null,
+    subscriptions: [],
+    weather: null,
+    timeSync: null,
+    systemTheme: { isDark: true, accent: "#2f64e8" },
+    clockFormat: { preset: "default", shortDate: "", origShortDate: "", preview: "", showSeconds: false, secondsLiveSupported: false },
+    appliedTaskbarSeconds: null,
+    workConfigExpanded: false,
+    customAccentOpen: false,
+    customAccentHex: "#e11d48",
+    customAccentSaveTimer: null,
+    clockTimer: null,
+    version: "1.5.5",
+    selectedColor: SWATCH_COLORS[0],
+    pickerYear: new Date().getFullYear(),
+    expandedEventIds: new Set(),
+    drawerOpen: false,
+    collapsedBeforeDrawer: false,
+    toastTimer: null,
+    wheelLock: false,
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  function localDateStr(d = new Date()) {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+
+  function parseDateStr(str) {
+    const [y, m, d] = str.split("-").map(Number);
+    return new Date(y, m - 1, d);
+  }
+
+  function mondayOf(d) {
+    const cp = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    const diff = (cp.getDay() + 6) % 7;
+    cp.setDate(cp.getDate() - diff);
+    return cp;
+  }
+
+  function escapeHtml(s) {
+    return String(s || "")
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;");
+  }
+
+  async function api(path, opts = {}) {
+    const headers = {
+      "X-App-Token": window.__APP_TOKEN__ || "",
+      ...(opts.headers || {}),
+    };
+    if (opts.body && !headers["Content-Type"]) {
+      headers["Content-Type"] = "application/json";
+    }
+    const resp = await fetch(path, { ...opts, headers });
+    const text = await resp.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch { /* ignore */ }
+    if (!resp.ok) {
+      throw new Error((data && data.error) || `请求失败 (${resp.status})`);
+    }
+    return data;
+  }
+
+  function showToast(msg, isError = false) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.classList.toggle("error", isError);
+    el.classList.remove("hidden");
+    clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(() => el.classList.add("hidden"), 2500);
+  }
+
+  function updateClock() {
+    const now = new Date();
+    $("clockH").textContent = String(now.getHours()).padStart(2, "0");
+    $("clockM").textContent = String(now.getMinutes()).padStart(2, "0");
+    $("clockS").textContent = String(now.getSeconds()).padStart(2, "0");
+    renderCountdownCard(now);
+  }
+
+  const ACCENT_PRESETS = {
+    blue: "#2f64e8",
+    teal: "#0d9488",
+    amber: "#ea580c",
+    violet: "#7c3aed",
+  };
+  const CUSTOM_ACCENT_CHIPS = ["#e11d48", "#ec4899", "#0284c7", "#10b981", "#d97706", "#4f46e5", "#059669", "#475569"];
+
+  function isCustomHex(val) {
+    return /^#[0-9a-fA-F]{6}$/.test(String(val || "").trim());
+  }
+
+  function hslToHex(h, s, l) {
+    const hn = ((Number(h) % 360) + 360) % 360;
+    const sn = Math.min(100, Math.max(0, Number(s))) / 100;
+    const ln = Math.min(100, Math.max(0, Number(l))) / 100;
+    const c = (1 - Math.abs(2 * ln - 1)) * sn;
+    const x = c * (1 - Math.abs(((hn / 60) % 2) - 1));
+    const m = ln - c / 2;
+    let r = 0, g = 0, b = 0;
+    if (hn < 60) { r = c; g = x; }
+    else if (hn < 120) { r = x; g = c; }
+    else if (hn < 180) { g = c; b = x; }
+    else if (hn < 240) { g = x; b = c; }
+    else if (hn < 300) { r = x; b = c; }
+    else { r = c; b = x; }
+    const toHex = (v) => Math.round((v + m) * 255).toString(16).padStart(2, "0");
+    return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+  }
+
+  function hexToRgb(hex) {
+    const h = String(hex || "").replace("#", "").trim();
+    if (!/^[0-9a-fA-F]{6}$/.test(h)) return { r: 47, g: 100, b: 232 };
+    return {
+      r: parseInt(h.slice(0, 2), 16),
+      g: parseInt(h.slice(2, 4), 16),
+      b: parseInt(h.slice(4, 6), 16),
+    };
+  }
+
+  function rgbToHsl(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    let h = 0, s = 0;
+    const l = (max + min) / 2;
+    if (max !== min) {
+      const d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      switch (max) {
+        case r: h = (g - b) / d + (g < b ? 6 : 0); break;
+        case g: h = (b - r) / d + 2; break;
+        default: h = (r - g) / d + 4; break;
+      }
+      h /= 6;
+    }
+    return { h: Math.round(h * 360), s: Math.round(s * 100), l: Math.round(l * 100) };
+  }
+
+  function hslToRgba(h, s, l, a = 1) {
+    const hn = ((h % 360) + 360) % 360;
+    const sn = Math.min(100, Math.max(0, s)) / 100;
+    const ln = Math.min(100, Math.max(0, l)) / 100;
+    const c = (1 - Math.abs(2 * ln - 1)) * sn;
+    const x = c * (1 - Math.abs(((hn / 60) % 2) - 1));
+    const m = ln - c / 2;
+    let r = 0, g = 0, b = 0;
+    if (hn < 60) { r = c; g = x; }
+    else if (hn < 120) { r = x; g = c; }
+    else if (hn < 180) { g = c; b = x; }
+    else if (hn < 240) { g = x; b = c; }
+    else if (hn < 300) { r = x; b = c; }
+    else { r = c; b = x; }
+    const R = Math.round((r + m) * 255);
+    const G = Math.round((g + m) * 255);
+    const B = Math.round((b + m) * 255);
+    return a < 1 ? `rgba(${R}, ${G}, ${B}, ${a})` : `rgb(${R}, ${G}, ${B})`;
+  }
+
+  function resolveIsLight(themeVal) {
+    if (themeVal === "light") return true;
+    if (themeVal === "dark") return false;
+    return !(state.systemTheme && state.systemTheme.isDark);
+  }
+
+  function applyAccentPalette(accentKey, isLight) {
+    const sysHex = (state.systemTheme && state.systemTheme.accent) || ACCENT_PRESETS.blue;
+    const customMode = isCustomHex(accentKey);
+    const baseHex = customMode
+      ? String(accentKey).trim().toLowerCase()
+      : (accentKey && accentKey !== "system" && ACCENT_PRESETS[accentKey])
+        ? ACCENT_PRESETS[accentKey]
+        : sysHex;
+    const { r, g, b } = hexToRgb(baseHex);
+    const hsl = rgbToHsl(r, g, b);
+    const root = document.documentElement.style;
+
+    const mainL = isLight ? Math.min(54, Math.max(40, hsl.l)) : Math.min(64, Math.max(52, hsl.l + 4));
+    const hiL = Math.min(72, mainL + 10);
+    const loL = Math.max(30, mainL - 7);
+    const satMin = customMode ? 14 : 42;
+    const sat = Math.min(88, Math.max(satMin, hsl.s));
+    const textL = isLight ? Math.min(44, Math.max(30, mainL - 10)) : Math.max(72, Math.min(82, mainL + 16));
+
+    root.setProperty("--accent", hslToRgba(hsl.h, sat, mainL));
+    root.setProperty("--accent-grad", `linear-gradient(145deg, ${hslToRgba(hsl.h, sat, hiL)} 0%, ${hslToRgba(hsl.h, sat, loL)} 100%)`);
+    root.setProperty("--accent-glow", isLight ? `0 4px 12px ${hslToRgba(hsl.h, sat, mainL, 0.26)}` : `0 4px 12px ${hslToRgba(hsl.h, sat, loL, 0.36)}`);
+    root.setProperty("--accent-soft", hslToRgba(hsl.h, sat, isLight ? mainL : 62, isLight ? 0.11 : 0.18));
+    root.setProperty("--accent-text", hslToRgba(hsl.h, Math.min(90, sat + 4), textL));
+    root.setProperty("--ambient-tint", hslToRgba(hsl.h, sat, 58, isLight ? 0.065 : 0.11));
+
+    const sysBtn = document.querySelector('#accentPicker .accent-swatch[data-accent="system"]');
+    if (sysBtn) sysBtn.style.setProperty("--sw", sysHex);
+
+    const activeKey = accentKey || "system";
+    document.querySelectorAll("#accentPicker .accent-swatch").forEach((btn) => {
+      if (btn.dataset.accent === "custom") {
+        btn.classList.toggle("active", customMode);
+        btn.classList.toggle("has-custom", customMode);
+        if (customMode) {
+          state.customAccentHex = baseHex;
+          btn.style.setProperty("--sw", baseHex);
+        } else {
+          btn.style.removeProperty("--sw");
+        }
+        const ico = btn.querySelector(".as-custom-ico");
+        if (ico) ico.textContent = customMode ? "✓" : "+";
+      } else {
+        btn.classList.toggle("active", btn.dataset.accent === activeKey);
+      }
+    });
+  }
+
+  function renderCustomAccentChips() {
+    const box = $("capQuickChips");
+    if (!box) return;
+    if (box.children.length === 0) {
+      for (const hex of CUSTOM_ACCENT_CHIPS) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "cap-chip";
+        b.dataset.hex = hex;
+        b.style.background = hex;
+        b.style.setProperty("--chip-c", hex);
+        b.title = hex.toUpperCase();
+        b.addEventListener("click", () => {
+          state.customAccentHex = hex;
+          syncCustomAccentControls(hex);
+          applyAccentPalette(hex, resolveIsLight(state.settings.theme));
+          saveSettingsPatch({ accentColor: hex }).catch((err) => showToast(err.message, true));
+        });
+        box.appendChild(b);
+      }
+    }
+    const cur = (state.customAccentHex || "").toLowerCase();
+    box.querySelectorAll(".cap-chip").forEach((b) => {
+      b.classList.toggle("active", b.dataset.hex === cur);
+    });
+  }
+
+  function syncCustomAccentControls(hex) {
+    const norm = isCustomHex(hex) ? hex.toLowerCase() : "#e11d48";
+    state.customAccentHex = norm;
+    const { r, g, b } = hexToRgb(norm);
+    const hsl = rgbToHsl(r, g, b);
+    const panel = $("customAccentPanel");
+    if (panel) panel.style.setProperty("--cap-h", String(hsl.h));
+    if ($("capPreview")) $("capPreview").style.background = norm;
+    if ($("capHexInput") && document.activeElement !== $("capHexInput")) {
+      $("capHexInput").value = norm;
+    }
+    if ($("capHueSlider")) $("capHueSlider").value = String(hsl.h);
+    if ($("capSatSlider")) $("capSatSlider").value = String(Math.min(92, Math.max(20, hsl.s)));
+    renderCustomAccentChips();
+  }
+
+  function openCustomAccentPanel() {
+    const cur = state.settings.accentColor;
+    const initHex = isCustomHex(cur) ? cur.toLowerCase() : state.customAccentHex;
+    state.customAccentOpen = true;
+    syncCustomAccentControls(initHex);
+    $("customAccentPanel").classList.remove("hidden");
+    if (!isCustomHex(cur)) {
+      applyAccentPalette(initHex, resolveIsLight(state.settings.theme));
+      saveSettingsPatch({ accentColor: initHex }).catch((err) => showToast(err.message, true));
+    }
+  }
+
+  function closeCustomAccentPanel() {
+    state.customAccentOpen = false;
+    const panel = $("customAccentPanel");
+    if (panel) panel.classList.add("hidden");
+  }
+
+  function scheduleCustomAccentSave(hex) {
+    clearTimeout(state.customAccentSaveTimer);
+    state.customAccentSaveTimer = setTimeout(() => {
+      saveSettingsPatch({ accentColor: hex }).catch((err) => showToast(err.message, true));
+    }, 180);
+  }
+
+  function applyTheme(theme) {
+    const mode = (theme === "light" || theme === "dark") ? theme : "system";
+    const isLight = resolveIsLight(mode);
+    document.documentElement.setAttribute("data-theme", isLight ? "light" : "dark");
+    $("themeIconSun").classList.toggle("hidden", isLight);
+    $("themeIconMoon").classList.toggle("hidden", !isLight);
+    document.querySelectorAll("#themeSegmented .seg-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.themeVal === mode);
+    });
+    applyAccentPalette(state.settings.accentColor || "system", isLight);
+  }
+
+  function applyAgendaExpandedUI(expanded) {
+    const card = $("agendaCard");
+    card.classList.toggle("expanded", !!expanded);
+    card.classList.toggle("collapsed", !expanded);
+    $("agendaToggleText").textContent = expanded ? "收起" : "显示日程";
+    $("agendaQuickAddBtn").classList.toggle("hidden", !!expanded);
+    $("agendaLunar").classList.toggle("hidden", !expanded);
+  }
+
+  async function setAgendaExpanded(expanded, focusInput = false) {
+    state.settings.agendaExpanded = !!expanded;
+    applyAgendaExpandedUI(expanded);
+    try {
+      const saved = await api("/api/window/agenda", {
+        method: "POST",
+        body: JSON.stringify({ expanded: !!expanded }),
+      });
+      state.settings = saved;
+    } catch (e) {
+      showToast(e.message, true);
+    }
+    if (expanded && focusInput) {
+      setTimeout(() => $("todoInput").focus(), 60);
+    }
+  }
+
+  function renderHeader() {
+    const t = state.today;
+    if (t) {
+      const wk = WEEKDAYS_CN[t.weekday] || "";
+      let html = `${t.year}年${t.month}月${t.day}日 ${wk} · ${escapeHtml(t.lunarMonth)}${escapeHtml(t.lunarDay)}`;
+      if (t.jieQi) html += ` · <span class="sub-jieqi">${escapeHtml(t.jieQi)}</span>`;
+      else if (t.festivals && t.festivals.length > 0) html += ` · <span class="sub-fest">${escapeHtml(t.festivals[0])}</span>`;
+      $("todaySub").innerHTML = html;
+    }
+    $("clockSecWrap").classList.toggle("hidden", state.settings.showSeconds === false);
+    $("pinBtn").classList.toggle("active", !!state.settings.pinned);
+    $("pinBtn").title = state.settings.pinned ? "取消钉住" : "钉住窗口";
+  }
+
+  function weatherIconSVG(icon, size = 14) {
+    switch (icon) {
+      case "sun":
+        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="#f59e0b" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.5" fill="rgba(245,158,11,0.28)"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4"/></svg>`;
+      case "partly":
+        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9.5" cy="9.5" r="3.5" stroke="#f59e0b" fill="rgba(245,158,11,0.24)"/><path d="M8.5 18.5h9a3.5 3.5 0 0 0 .4-6.98 4.8 4.8 0 0 0-9.1-1.1A3.2 3.2 0 0 0 8.5 18.5Z" stroke="currentColor" fill="var(--bg-elevated)"/></svg>`;
+      case "rain":
+        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 15h10a3.5 3.5 0 0 0 .5-6.96 4.8 4.8 0 0 0-9.1-1.2A3.2 3.2 0 0 0 7 15Z" stroke="#0284c7"/><path d="M8.5 18l-1 2.5M12.5 18l-1 2.5M16.5 18l-1 2.5" stroke="#38bdf8"/></svg>`;
+      case "snow":
+        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 15h10a3.5 3.5 0 0 0 .5-6.96 4.8 4.8 0 0 0-9.1-1.2A3.2 3.2 0 0 0 7 15Z" stroke="#6366f1"/><circle cx="9" cy="19" r="1" fill="#818cf8"/><circle cx="13" cy="20" r="1" fill="#818cf8"/><circle cx="16.5" cy="18.5" r="1" fill="#818cf8"/></svg>`;
+      case "thunder":
+        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 14h10a3.5 3.5 0 0 0 .5-6.96 4.8 4.8 0 0 0-9.1-1.2A3.2 3.2 0 0 0 7 14Z" stroke="#7c3aed"/><path d="M12.5 14l-2 4h3l-1.5 3.5" stroke="#f59e0b"/></svg>`;
+      case "fog":
+        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M5 10h14M3 14h18M6 18h12"/></svg>`;
+      default:
+        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="#64748b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 18h11a4 4 0 0 0 .4-7.98 5.4 5.4 0 0 0-10.3-1.35A3.6 3.6 0 0 0 6.5 18Z"/></svg>`;
+    }
+  }
+
+  function aqiShortName(name) {
+    if (!name) return "";
+    return name.replace("污染", "");
+  }
+
+  function updateDashLayout() {
+    const showWeather = state.settings.weatherEnabled !== false;
+    const showWork = state.settings.workEnabled !== false;
+    $("weatherPill").classList.toggle("hidden", !showWeather);
+    $("countdownCard").classList.toggle("hidden", !showWork);
+    const row = $("dashRow");
+    row.classList.toggle("hidden", !showWeather && !showWork);
+    row.classList.toggle("single", (showWeather && !showWork) || (!showWeather && showWork));
+  }
+
+  function renderWeather() {
+    const enabled = state.settings.weatherEnabled !== false;
+    const w = state.weather;
+    const card = $("weatherPill");
+    updateDashLayout();
+    if (!enabled) {
+      return;
+    }
+
+    const iconKey = (w && w.icon) || "partly";
+    const isHot = !!(w && w.temp >= 35);
+    card.className = `dash-card weather-card w-${iconKey}${isHot ? " w-hot" : ""}`;
+
+    if (!w) {
+      $("weatherPillIcon").innerHTML = weatherIconSVG("partly", 20);
+      $("weatherPillTemp").textContent = "--°";
+      $("weatherPillText").textContent = "";
+      $("weatherPillMeta").textContent = "加载天气...";
+      $("weatherPillAqi").classList.add("hidden");
+      return;
+    }
+
+    $("weatherPillIcon").innerHTML = weatherIconSVG(w.icon, 20);
+    $("weatherPillTemp").textContent = `${Math.round(w.temp)}°`;
+    $("weatherPillText").textContent = w.text || "";
+
+    const todayStr = localDateStr();
+    const todayForecast = (w.daily || []).find((x) => x.date === todayStr) || (w.daily || [])[0];
+    const hl = todayForecast ? ` ${Math.round(todayForecast.tempMin)}°/${Math.round(todayForecast.tempMax)}°` : "";
+    $("weatherPillMeta").textContent = `${w.city}${hl}`;
+
+    const aqiEl = $("weatherPillAqi");
+    if (w.aqi > 0 && w.aqiLevel > 0) {
+      aqiEl.className = `aqi-badge aqi-${w.aqiLevel}`;
+      aqiEl.textContent = `${aqiShortName(w.aqiName)} ${w.aqi}`;
+    } else {
+      aqiEl.className = "aqi-badge hidden";
+    }
+
+    // Popover details
+    $("wpIcon").innerHTML = weatherIconSVG(w.icon, 32);
+    $("wpTemp").textContent = `${Math.round(w.temp)}°`;
+    $("wpCity").textContent = w.province && w.province !== w.city ? `${w.province} · ${w.city}` : w.city;
+    $("wpDesc").textContent = Number.isFinite(w.feelsLike)
+      ? `${w.text} · 体感 ${Math.round(w.feelsLike)}°`
+      : w.text;
+
+    const wpAqi = $("wpAqiBadge");
+    if (w.aqi > 0 && w.aqiLevel > 0) {
+      wpAqi.className = `aqi-badge aqi-${w.aqiLevel}`;
+      wpAqi.textContent = `${w.aqiName} · AQI ${w.aqi}`;
+    } else {
+      wpAqi.className = "aqi-badge hidden";
+    }
+
+    const stats = [`湿度 ${w.humidity}%`];
+    if (w.windDir && w.windPower) stats.push(`${w.windDir} ${w.windPower}级`);
+    else if (w.windSpeed) stats.push(`风速 ${Math.round(w.windSpeed)} km/h`);
+    if (w.pm25 > 0) stats.push(`PM2.5 ${w.pm25}`);
+    $("wpStats").textContent = stats.join(" · ");
+
+    const sunBox = $("wpSun");
+    if (sunBox) {
+      if (w.sunrise && w.sunset) {
+        $("wpSunrise").textContent = w.sunrise;
+        $("wpSunset").textContent = w.sunset;
+        sunBox.classList.remove("hidden");
+      } else {
+        sunBox.classList.add("hidden");
+      }
+    }
+
+    const dailyBox = $("wpDaily");
+    dailyBox.innerHTML = "";
+    (w.daily || []).forEach((item, idx) => {
+      const dt = parseDateStr(item.date);
+      const wkMap = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+      const label = idx === 0 ? "今天" : idx === 1 ? "明天" : wkMap[dt.getDay()];
+      const el = document.createElement("div");
+      el.className = "wp-day";
+      const aqiTiny = item.aqiName ? `<span style="font-size:9.5px;color:var(--text-3);">${escapeHtml(aqiShortName(item.aqiName))}</span>` : "";
+      el.innerHTML = `
+        <span class="wp-day-name">${label}</span>
+        <span>${weatherIconSVG(item.icon, 18)}</span>
+        <span class="wp-day-temp"><span class="wp-day-min">${Math.round(item.tempMin)}°/</span>${Math.round(item.tempMax)}°</span>
+        ${aqiTiny}
+      `;
+      dailyBox.appendChild(el);
+    });
+
+    const chips = $("wpQuickCities");
+    chips.innerHTML = "";
+    for (const c of QUICK_CITIES) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `wp-chip ${w.city === c.name ? "active" : ""}`;
+      b.textContent = c.name;
+      b.addEventListener("click", () => switchWeatherCity(c));
+      chips.appendChild(b);
+    }
+  }
+
+  function parseHMToSecs(hm) {
+    const [h, m] = (hm || "09:00").split(":").map(Number);
+    return (h || 0) * 3600 + (m || 0) * 60;
+  }
+
+  function formatHMS(sec) {
+    if (sec < 0) sec = 0;
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const s = Math.floor(sec % 60);
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  }
+
+  function getPinnedOrNearestCountdown() {
+    const list = state.countdowns || [];
+    const pinned = list.find((x) => x.pinned && !x.isPast);
+    if (pinned) return { label: `距 ${pinned.name}`, days: pinned.daysUntil, isHoliday: false, name: pinned.name, isToday: pinned.daysUntil === 0, color: pinned.color || "var(--accent-text)" };
+    if (state.countdown) {
+      if (state.countdown.kind === "in_holiday") {
+        return { label: `${state.countdown.name}假期`, days: state.countdown.dayIndex, total: state.countdown.totalDays, isHoliday: true, inHoliday: true, name: state.countdown.name, color: "var(--holiday)" };
+      }
+      return { label: `距 ${state.countdown.name}`, days: state.countdown.daysUntil, isHoliday: true, name: state.countdown.name, isToday: state.countdown.daysUntil === 0, color: "var(--holiday)" };
+    }
+    const nextCustom = list.find((x) => !x.isPast);
+    if (nextCustom) {
+      return { label: `距 ${nextCustom.name}`, days: nextCustom.daysUntil, isHoliday: false, name: nextCustom.name, isToday: nextCustom.daysUntil === 0, color: nextCustom.color || "var(--accent-text)" };
+    }
+    return null;
+  }
+
+  function renderToolbarCountdown() {
+    const secondary = getPinnedOrNearestCountdown();
+    const pill = $("calCountdownPill");
+    const dot = $("calCdDot");
+    const txt = $("calCdText");
+    if (!secondary) {
+      dot.style.background = "var(--text-3)";
+      txt.textContent = "添加倒数日";
+      pill.title = "点击添加自定义倒数日或查看法定假期";
+      return;
+    }
+    const color = secondary.color || (secondary.isHoliday ? "var(--holiday)" : "var(--accent-text)");
+    const safeName = escapeHtml(secondary.name);
+    dot.style.background = color;
+    if (secondary.inHoliday) {
+      txt.innerHTML = `<span class="cal-cd-name" style="color:${color}">${safeName}</span> 第 <span class="cal-cd-days">${secondary.days}/${secondary.total}</span> 天`;
+      pill.title = `${secondary.name}假期 第 ${secondary.days}/${secondary.total} 天（点击管理假期与倒数日）`;
+    } else if (secondary.isToday) {
+      txt.innerHTML = `<span class="cal-cd-name" style="color:${color}">${safeName}</span> <span class="cal-cd-days">今天</span>`;
+      pill.title = `${secondary.name} 就是今天（点击管理假期与倒数日）`;
+    } else {
+      txt.innerHTML = `距 <span class="cal-cd-name" style="color:${color}">${safeName}</span> <span class="cal-cd-days">${secondary.days}</span> 天`;
+      pill.title = `距 ${secondary.name} 还有 ${secondary.days} 天（点击管理假期与倒数日）`;
+    }
+  }
+
+  function formatShortDate(dateStr) {
+    if (!dateStr) return "";
+    const parts = dateStr.split("-").map(Number);
+    if (parts.length !== 3) return dateStr;
+    return `${parts[1]}月${parts[2]}日`;
+  }
+
+  function formatHolidayMeta(h) {
+    if (!h) return "";
+    const startLbl = formatShortDate(h.startDate);
+    const parts = [startLbl];
+    if (h.totalDays > 1 && h.endDate && h.endDate !== h.startDate) {
+      const sP = h.startDate.split("-").map(Number);
+      const eP = h.endDate.split("-").map(Number);
+      const rangeLbl = sP[1] === eP[1] ? `${sP[1]}月${sP[2]}日–${eP[2]}日` : `${startLbl}–${eP[1]}月${eP[2]}日`;
+      if (h.subNote) {
+        parts[0] = startLbl;
+        parts.push(h.subNote);
+        parts.push(`休${h.totalDays}天`);
+      } else {
+        parts[0] = rangeLbl;
+        parts.push(`休${h.totalDays}天`);
+      }
+    } else if (h.subNote) {
+      parts.push(h.subNote);
+    }
+    return parts.join(" · ");
+  }
+
+  function cdIconSVG(kind) {
+    switch (kind) {
+      case "work":
+        return `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="var(--accent-text)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v4.8l3.2 2"/></svg>`;
+      case "offwork":
+        return `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="var(--jieqi)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.5 2.4 2.4 4.8-5"/></svg>`;
+      default:
+        return `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="var(--festival)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M8 3v3.5M16 3v3.5M3.5 10h17"/><circle cx="12" cy="15" r="1.6" fill="var(--festival)" stroke="none"/></svg>`;
+    }
+  }
+
+  function setCdBadge(text, tone) {
+    const el = $("cdBadge");
+    if (!text) {
+      el.className = "cd-pill hidden";
+      el.textContent = "";
+      return;
+    }
+    el.className = `cd-pill ${tone || "tone-custom"}`;
+    el.textContent = text;
+  }
+
+  function renderCountdownCard(now = new Date()) {
+    renderToolbarCountdown();
+    updateDashLayout();
+
+    const wt = state.workToday;
+    const card = $("countdownCard");
+    const iconEl = $("cdIcon");
+    const cdMainValue = $("cdMainValue");
+    const cdMainLabel = $("cdMainLabel");
+    const subEl = $("cdSubText");
+    const progWrap = $("workProgressWrap");
+    const progBar = $("workProgressBar");
+
+    if (state.drawerOpen) {
+      $("wkHeroDesc").textContent = formatWorkSummary(state.settings);
+    }
+
+    if (!wt || !wt.enabled) {
+      progWrap.classList.add("hidden");
+      return;
+    }
+
+    if (wt.isWorkday) {
+      const nowSec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+      const startSec = parseHMToSecs(wt.workStart || "09:00");
+      let endSec = parseHMToSecs(wt.workEnd || "18:00");
+      if (endSec <= startSec) endSec = startSec + 3600;
+      const ws = wt.workStart || "09:00";
+      const we = wt.workEnd || "18:00";
+
+      if (nowSec < startSec) {
+        // Never show "距上班" before work hours
+        card.className = "dash-card countdown-card";
+        iconEl.innerHTML = cdIconSVG("work");
+        cdMainValue.textContent = ws;
+        cdMainLabel.textContent = "开始工作";
+        subEl.textContent = `${we} 下班`;
+        setCdBadge("工作日", "tone-work");
+        progWrap.classList.add("hidden");
+        return;
+      }
+
+      if (nowSec < endSec) {
+        const pct = Math.min(100, Math.max(0, ((nowSec - startSec) / (endSec - startSec)) * 100));
+        card.className = "dash-card countdown-card";
+        iconEl.innerHTML = cdIconSVG("work");
+        cdMainValue.textContent = formatHMS(endSec - nowSec);
+        cdMainLabel.textContent = "后下班";
+        progBar.style.width = `${pct.toFixed(1)}%`;
+        progWrap.classList.remove("hidden");
+        if (state.countdown && state.countdown.nextWorkdayNote) {
+          subEl.textContent = state.countdown.nextWorkdayNote;
+          setCdBadge("调休", "tone-warn");
+        } else {
+          subEl.textContent = `今日 ${ws}–${we}`;
+          setCdBadge(`${Math.round(pct)}%`, "tone-work");
+        }
+        return;
+      }
+
+      card.className = "dash-card countdown-card cd-offwork";
+      iconEl.innerHTML = cdIconSVG("offwork");
+      cdMainValue.textContent = "已下班";
+      cdMainLabel.textContent = "自由时间";
+      progWrap.classList.add("hidden");
+      subEl.textContent = "今日工作已完成";
+      setCdBadge("放松", "tone-rest");
+      return;
+    }
+
+    // Rest day or statutory holiday
+    progWrap.classList.add("hidden");
+    card.className = "dash-card countdown-card cd-offwork";
+    iconEl.innerHTML = cdIconSVG("offwork");
+    cdMainValue.textContent = "休息日";
+    cdMainLabel.textContent = wt.reason || "今日休息";
+    subEl.textContent = "今天无需上班";
+    setCdBadge(state.countdown && state.countdown.kind === "in_holiday" ? "休假中" : "休息", "tone-rest");
+  }
+
+  // --- Custom Frosted Time Picker ---
+
+  function formatHM(h, m) {
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  }
+
+  function closeTimePicker() {
+    state.tpTarget = null;
+    $("wkTimePicker").classList.add("hidden");
+    $("wkStartBtn").classList.remove("active");
+    $("wkEndBtn").classList.remove("active");
+  }
+
+  function applyTimeSelection(h, m) {
+    state.tpHour = h;
+    state.tpMin = m;
+    const hm = formatHM(h, m);
+    $("tpPreview").textContent = hm;
+    if (state.tpTarget === "start") {
+      $("wkStartText").textContent = hm;
+      updateWorkSettings({ workStart: hm });
+    } else if (state.tpTarget === "end") {
+      $("wkEndText").textContent = hm;
+      updateWorkSettings({ workEnd: hm });
+    }
+    highlightTimePickerOptions();
+  }
+
+  function highlightTimePickerOptions() {
+    document.querySelectorAll("#tpHours .tp-opt").forEach((b) => {
+      b.classList.toggle("active", Number(b.dataset.val) === state.tpHour);
+    });
+    document.querySelectorAll("#tpMins .tp-opt").forEach((b) => {
+      b.classList.toggle("active", Number(b.dataset.val) === state.tpMin);
+    });
+    document.querySelectorAll("#tpQuickMins .tp-qmin").forEach((b) => {
+      b.classList.toggle("active", Number(b.dataset.min) === state.tpMin);
+    });
+  }
+
+  function buildTimePickerLists() {
+    const hBox = $("tpHours");
+    if (hBox.children.length === 0) {
+      for (let h = 0; h < 24; h++) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "tp-opt";
+        b.dataset.val = String(h);
+        b.textContent = String(h).padStart(2, "0");
+        b.addEventListener("click", () => applyTimeSelection(h, state.tpMin));
+        hBox.appendChild(b);
+      }
+    }
+    const mBox = $("tpMins");
+    if (mBox.children.length === 0) {
+      for (let m = 0; m < 60; m++) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "tp-opt";
+        b.dataset.val = String(m);
+        b.textContent = String(m).padStart(2, "0");
+        b.addEventListener("click", () => applyTimeSelection(state.tpHour, m));
+        mBox.appendChild(b);
+      }
+    }
+  }
+
+  function scrollOptionToCenter(box, activeSelector) {
+    const el = box.querySelector(activeSelector);
+    if (!el) return;
+    box.scrollTop = Math.max(0, el.offsetTop - box.clientHeight / 2 + el.clientHeight / 2);
+  }
+
+  function openTimePicker(target) {
+    if (state.tpTarget === target && !$("wkTimePicker").classList.contains("hidden")) {
+      closeTimePicker();
+      return;
+    }
+    buildTimePickerLists();
+    state.tpTarget = target;
+    const raw = target === "start" ? (state.settings.workStart || "09:00") : (state.settings.workEnd || "18:00");
+    const parts = raw.split(":").map(Number);
+    state.tpHour = Number.isFinite(parts[0]) ? parts[0] : (target === "start" ? 9 : 18);
+    state.tpMin = Number.isFinite(parts[1]) ? parts[1] : 0;
+
+    $("tpTitle").textContent = target === "start" ? "选择上班时间" : "选择下班时间";
+    $("tpPreview").textContent = formatHM(state.tpHour, state.tpMin);
+    $("wkStartBtn").classList.toggle("active", target === "start");
+    $("wkEndBtn").classList.toggle("active", target === "end");
+    $("wkTimePicker").classList.remove("hidden");
+    highlightTimePickerOptions();
+
+    requestAnimationFrame(() => {
+      scrollOptionToCenter($("tpHours"), ".tp-opt.active");
+      scrollOptionToCenter($("tpMins"), ".tp-opt.active");
+    });
+  }
+
+  // --- Custom Frosted Mini Date Picker ---
+
+  function updateCdDateButton() {
+    const btn = $("cdDateBtn");
+    const txt = $("cdDateText");
+    if (!state.cdDraftDate) {
+      btn.classList.add("placeholder");
+      txt.textContent = "选择日期";
+    } else {
+      btn.classList.remove("placeholder");
+      const [y, m, d] = state.cdDraftDate.split("-").map(Number);
+      txt.textContent = `${y}年${m}月${d}日`;
+    }
+  }
+
+  function closeDatePicker() {
+    $("cdDatePicker").classList.add("hidden");
+    $("cdDateBtn").classList.remove("active");
+  }
+
+  function renderDatePicker() {
+    $("dpMonthLabel").textContent = `${state.dpYear}年 ${state.dpMonth}月`;
+    const grid = $("dpGrid");
+    grid.innerHTML = "";
+    const first = new Date(state.dpYear, state.dpMonth - 1, 1);
+    const offset = (first.getDay() + 6) % 7;
+    const start = new Date(state.dpYear, state.dpMonth - 1, 1 - offset);
+    const todayStr = localDateStr();
+
+    for (let i = 0; i < 42; i++) {
+      const dt = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+      const ds = localDateStr(dt);
+      const inCur = dt.getFullYear() === state.dpYear && dt.getMonth() + 1 === state.dpMonth;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "dp-cell";
+      if (!inCur) b.classList.add("out-month");
+      if (ds === todayStr) b.classList.add("is-today");
+      if (ds === state.cdDraftDate) b.classList.add("is-selected");
+      b.textContent = String(dt.getDate());
+      b.addEventListener("click", () => {
+        state.cdDraftDate = ds;
+        updateCdDateButton();
+        closeDatePicker();
+      });
+      grid.appendChild(b);
+    }
+  }
+
+  function openDatePicker() {
+    const pop = $("cdDatePicker");
+    if (!pop.classList.contains("hidden")) {
+      closeDatePicker();
+      return;
+    }
+    const base = state.cdDraftDate ? parseDateStr(state.cdDraftDate) : new Date(state.viewYear, state.viewMonth - 1, 1);
+    state.dpYear = base.getFullYear();
+    state.dpMonth = base.getMonth() + 1;
+    renderDatePicker();
+    $("cdDateBtn").classList.add("active");
+    pop.classList.remove("hidden");
+    requestAnimationFrame(() => {
+      const cp = $("countdownPopover");
+      cp.scrollTop = cp.scrollHeight;
+    });
+  }
+
+  function formatWorkSummary(s) {
+    if (s.workEnabled === false) {
+      return "已关闭 · 开启后工作时段实时倒数";
+    }
+    const modeMap = { double: "双休", single: "单休", alt: "大小周", custom: "自定义" };
+    const modeLbl = modeMap[s.workRestMode || "double"] || "双休";
+    const holLbl = s.workRespectHolidays !== false ? " · 联动节假日" : "";
+    return `${s.workStart || "09:00"}–${s.workEnd || "18:00"} · ${modeLbl}${holLbl}`;
+  }
+
+  function needsExplorerRestartForSeconds(cf = state.clockFormat) {
+    return !!cf && !cf.secondsLiveSupported && state.appliedTaskbarSeconds !== null && (!!cf.showSeconds !== state.appliedTaskbarSeconds);
+  }
+
+  function renderClockFormat() {
+    const cf = state.clockFormat || { preset: "default", preview: "", showSeconds: false, secondsLiveSupported: false };
+    document.querySelectorAll("#clockFmtSeg .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.preset === cf.preset);
+    });
+    const desc = $("clockFmtDesc");
+    if (desc) {
+      desc.textContent = cf.preview ? `当前：${cf.preview}` : "原生系统格式";
+    }
+    const secToggle = $("optTaskbarSeconds");
+    if (secToggle) {
+      secToggle.checked = !!cf.showSeconds;
+    }
+    const restartBtn = $("restartExplorerBtn");
+    if (restartBtn) {
+      restartBtn.classList.toggle("hidden", !needsExplorerRestartForSeconds(cf));
+    }
+  }
+
+  function renderWorkSettings() {
+    const s = state.settings;
+    const enabled = s.workEnabled !== false;
+    if (!enabled) {
+      state.workConfigExpanded = false;
+      closeTimePicker();
+    }
+    const showBody = enabled && state.workConfigExpanded;
+    $("wkHeroDesc").textContent = formatWorkSummary(s);
+    $("wkEnabled").checked = enabled;
+    $("wkSummaryRow").classList.toggle("is-disabled", !enabled);
+    $("wkExpandBtn").classList.toggle("hidden", !enabled);
+    $("wkExpandBtn").classList.toggle("expanded", showBody);
+    $("wkExpandBtn").setAttribute("aria-expanded", String(showBody));
+    $("wkConfigBody").classList.toggle("hidden", !showBody);
+    $("wkStartText").textContent = s.workStart || "09:00";
+    $("wkEndText").textContent = s.workEnd || "18:00";
+    $("wkRespectHol").checked = s.workRespectHolidays !== false;
+
+    document.querySelectorAll("#wkPresets .wk-preset-chip").forEach((b) => {
+      b.classList.toggle("active", b.dataset.start === (s.workStart || "09:00") && b.dataset.end === (s.workEnd || "18:00"));
+    });
+
+    const mode = s.workRestMode || "double";
+    document.querySelectorAll("#wkRestModeSeg .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.mode === mode);
+    });
+    $("wkSingleWrap").classList.toggle("hidden", mode !== "single");
+    $("wkAltWrap").classList.toggle("hidden", mode !== "alt");
+    $("wkCustomWrap").classList.toggle("hidden", mode !== "custom");
+
+    // Single rest day buttons
+    const singleBox = $("wkSingleDays");
+    singleBox.innerHTML = "";
+    for (let d = 1; d <= 7; d++) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `wk-day-btn ${(s.workSingleRestDay || 7) === d ? "active" : ""}`;
+      b.textContent = WD_SHORT[d];
+      b.addEventListener("click", () => updateWorkSettings({ workSingleRestDay: d }));
+      singleBox.appendChild(b);
+    }
+
+    // Alt big/small week buttons
+    const isBig = state.workToday ? !!state.workToday.isBigWeek : true;
+    document.querySelectorAll("#wkAltCurrentSeg .seg-btn").forEach((b) => {
+      b.classList.toggle("active", (b.dataset.big === "1") === isBig);
+    });
+    const altBox = $("wkAltDays");
+    altBox.innerHTML = "";
+    for (let d = 1; d <= 7; d++) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `wk-day-btn ${(s.workSingleRestDay || 7) === d ? "active" : ""}`;
+      b.textContent = WD_SHORT[d];
+      b.addEventListener("click", () => updateWorkSettings({ workSingleRestDay: d }));
+      altBox.appendChild(b);
+    }
+
+    // Custom multi-select rest days
+    const customBox = $("wkCustomDays");
+    customBox.innerHTML = "";
+    const curSet = new Set(s.workCustomRestDays || [6, 7]);
+    for (let d = 1; d <= 7; d++) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `wk-day-btn ${curSet.has(d) ? "active" : ""}`;
+      b.textContent = WD_SHORT[d];
+      b.addEventListener("click", () => {
+        const nextSet = new Set(curSet);
+        if (nextSet.has(d)) nextSet.delete(d);
+        else nextSet.add(d);
+        updateWorkSettings({ workCustomRestDays: Array.from(nextSet).sort((a, b) => a - b) });
+      });
+      customBox.appendChild(b);
+    }
+  }
+
+  function renderCountdownPopover() {
+    updateCdDateButton();
+
+    // Upcoming statutory holidays + 除夕/春节
+    const holListBox = $("upcomingHolidaysList");
+    holListBox.innerHTML = "";
+    const holidays = (state.upcomingHolidays && state.upcomingHolidays.length > 0)
+      ? state.upcomingHolidays
+      : (state.countdown ? [state.countdown] : []);
+    holidays.forEach((h, hIdx) => {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "cd-hol-row";
+      if (h.name === "除夕") row.classList.add("is-eve");
+      else if (h.name === "春节") row.classList.add("is-cny");
+      if (h.kind === "in_holiday") row.classList.add("is-active");
+
+      const bar = document.createElement("span");
+      bar.className = "cd-hol-bar";
+
+      const main = document.createElement("span");
+      main.className = "cd-hol-main";
+      const nm = document.createElement("span");
+      nm.className = "cd-hol-name";
+      nm.textContent = h.name;
+      const meta = document.createElement("span");
+      meta.className = "cd-hol-meta";
+      meta.textContent = formatHolidayMeta(h);
+      main.append(nm, meta);
+
+      const pill = document.createElement("span");
+      if (h.kind === "in_holiday") {
+        pill.className = "cd-days-pill in-hol";
+        pill.textContent = h.totalDays > 1 ? `第 ${h.dayIndex}/${h.totalDays} 天` : "就是今天";
+      } else {
+        pill.className = `cd-days-pill ${hIdx === 0 ? "nearest" : ""}`.trim();
+        pill.textContent = h.daysUntil === 0 ? "就是今天" : `${h.daysUntil} 天`;
+      }
+
+      row.append(bar, main, pill);
+      row.addEventListener("click", () => {
+        if (h.startDate) {
+          $("countdownPopover").classList.add("hidden");
+          selectDate(h.startDate, true);
+        }
+      });
+      holListBox.appendChild(row);
+    });
+
+    // Custom countdown list
+    const listBox = $("customCountdownsList");
+    listBox.innerHTML = "";
+    const customs = state.countdowns || [];
+    if (customs.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "cd-empty";
+      empty.textContent = "暂无自定义倒数日，可在下方添加";
+      listBox.appendChild(empty);
+    }
+    for (const it of customs) {
+      const row = document.createElement("div");
+      row.className = "cd-item";
+
+      const dot = document.createElement("span");
+      dot.className = "cd-dot";
+      dot.style.background = it.color || "#4d8eff";
+
+      const main = document.createElement("div");
+      main.className = "cd-item-main";
+      main.title = "点击跳转至该日期";
+      const name = document.createElement("span");
+      name.className = "cd-item-name";
+      name.textContent = it.name;
+      const dtLbl = document.createElement("span");
+      dtLbl.className = "cd-item-date";
+      dtLbl.textContent = it.yearly ? `${formatShortDate(it.targetDate)} · 每年重复` : it.targetDate;
+      main.append(name, dtLbl);
+      main.addEventListener("click", () => {
+        $("countdownPopover").classList.add("hidden");
+        selectDate(it.targetDate, true);
+      });
+
+      const days = document.createElement("span");
+      days.className = `cd-days-pill ${it.isPast ? "past" : "custom"}`;
+      days.textContent = it.daysUntil === 0 ? "今天" : it.isPast ? `已过 ${-it.daysUntil} 天` : `${it.daysUntil} 天`;
+
+      const pinBtn = document.createElement("button");
+      pinBtn.type = "button";
+      pinBtn.className = `cd-mini-btn ${it.pinned ? "pinned" : ""}`;
+      pinBtn.textContent = it.pinned ? "★" : "☆";
+      pinBtn.title = it.pinned ? "取消置顶" : "置顶优先显示在卡片";
+      pinBtn.addEventListener("click", async () => {
+        try {
+          state.countdowns = await api(`/api/countdowns/${it.id}`, {
+            method: "PATCH",
+            body: JSON.stringify({ pinned: !it.pinned }),
+          });
+          renderCountdownPopover();
+          renderCountdownCard();
+        } catch (e) { showToast(e.message, true); }
+      });
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "cd-mini-btn del";
+      delBtn.textContent = "×";
+      delBtn.title = "删除";
+      delBtn.addEventListener("click", async () => {
+        try {
+          state.countdowns = await api(`/api/countdowns/${it.id}`, { method: "DELETE" });
+          renderCountdownPopover();
+          renderCountdownCard();
+        } catch (e) { showToast(e.message, true); }
+      });
+
+      row.append(dot, main, days, pinBtn, delBtn);
+      listBox.appendChild(row);
+    }
+  }
+
+  async function updateWorkSettings(patch) {
+    try {
+      await saveSettingsPatch(patch);
+      await refreshBootstrap();
+      renderWorkSettings();
+      renderCountdownCard();
+    } catch (e) {
+      showToast(e.message, true);
+    }
+  }
+
+  function renderTimeSyncStatus() {
+    const el = $("timeSyncDesc");
+    const ts = state.timeSync;
+    const privParts = [];
+    if (ts && ts.isElevated) privParts.push("管理员模式（校时免弹窗）");
+    else if (ts && ts.autoTaskInstalled) privParts.push("后台计划任务自动校时已启用");
+    if (!ts || !ts.checkedAt || ts.checkedAt.startsWith("0001-")) {
+      el.textContent = "联网后自动检测，可点击校准";
+      el.title = privParts.join(" · ") || "支持阿里云 / 腾讯云 NTP 自动检测偏差";
+      return;
+    }
+    if (ts.error) {
+      el.textContent = "网络未连接，联网后将自动重试";
+      el.title = [ts.error, ...privParts].filter(Boolean).join(" · ");
+      return;
+    }
+    const off = ts.offsetMs || 0;
+    const absOff = Math.abs(off);
+    const srv = (ts.server || "").replace(":123", "");
+    if (absOff <= 150) el.textContent = `时间精准 · 偏差 ${off >= 0 ? "+" : ""}${off}ms`;
+    else if (off > 0) el.textContent = `本机偏慢 ${(absOff / 1000).toFixed(2)} 秒`;
+    else el.textContent = `本机偏快 ${(absOff / 1000).toFixed(2)} 秒`;
+    el.title = [srv ? `服务器：${srv}` : "", ...privParts].filter(Boolean).join(" · ");
+  }
+
+  function renderCalendar(animate = false) {
+    const mv = state.monthData;
+    if (!mv) return;
+    $("monthTitle").textContent = `${mv.year}年 ${mv.month}月`;
+    const todayStr = localDateStr();
+    const isCurrentMonth = state.today && mv.year === state.today.year && mv.month === state.today.month;
+    $("backTodayBtn").classList.toggle("hidden", isCurrentMonth && state.selectedDate === todayStr);
+
+    const grid = $("daysGrid");
+    grid.innerHTML = "";
+    const frag = document.createDocumentFragment();
+    for (const d of mv.days) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "day-cell";
+      if (!d.inMonth) btn.classList.add("out-month");
+      if (d.isWeekend) btn.classList.add("is-weekend");
+      if (d.holiday && d.holiday.isOffDay) btn.classList.add("is-rest-day");
+      if (d.isToday) btn.classList.add("is-today");
+      if (d.date === state.selectedDate) btn.classList.add("is-selected");
+      btn.dataset.date = d.date;
+
+      if (d.holiday) {
+        const badge = document.createElement("span");
+        badge.className = `day-badge ${d.holiday.isOffDay ? "rest" : "work"}`;
+        badge.textContent = d.holiday.isOffDay ? "休" : "班";
+        btn.appendChild(badge);
+      }
+
+      const num = document.createElement("span");
+      num.className = "day-num";
+      num.textContent = d.day;
+      btn.appendChild(num);
+
+      const lbl = document.createElement("span");
+      lbl.className = `day-label kind-${d.labelKind}`;
+      lbl.textContent = d.label;
+      btn.appendChild(lbl);
+
+      const hasEv = Array.isArray(d.events) && d.events.length > 0;
+      const hasActiveTodo = Array.isArray(d.todos) && d.todos.some((t) => !t.done);
+      if (hasEv || hasActiveTodo) {
+        const dots = document.createElement("span");
+        dots.className = "day-dots";
+        const colorsSeen = new Set();
+        if (hasEv) {
+          for (const ev of d.events) {
+            if (colorsSeen.size >= 3 || colorsSeen.has(ev.color)) continue;
+            colorsSeen.add(ev.color);
+            const dot = document.createElement("span");
+            dot.className = "dot";
+            dot.style.background = d.isToday ? "#fff" : (ev.color || "var(--accent)");
+            dots.appendChild(dot);
+          }
+        }
+        if (hasActiveTodo) {
+          const td = document.createElement("span");
+          td.className = "dot dot-todo";
+          dots.appendChild(td);
+        }
+        btn.appendChild(dots);
+      }
+
+      btn.addEventListener("click", () => selectDate(d.date, !d.inMonth));
+      btn.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openDayContextMenu(e, d, btn);
+      });
+      frag.appendChild(btn);
+    }
+    grid.appendChild(frag);
+    if (animate) {
+      grid.classList.remove("swap");
+      void grid.offsetWidth;
+      grid.classList.add("swap");
+    }
+  }
+
+  function getSelectedDayObj() {
+    if (!state.monthData) return null;
+    return state.monthData.days.find((d) => d.date === state.selectedDate) || null;
+  }
+
+  function renderAgenda() {
+    const d = getSelectedDayObj();
+    if (!d) return;
+    $("agendaDate").textContent = `${d.month}月${d.day}日 ${WEEKDAYS_CN[d.weekday] || ""}`;
+
+    let lunarDesc = `${d.ganZhiYear}${d.shengXiao}年 ${d.lunarMonth}${d.lunarDay}`;
+    if (d.jieQi) lunarDesc += ` · ${d.jieQi}`;
+    else if (d.festivals && d.festivals.length > 0) lunarDesc += ` · ${d.festivals[0]}`;
+    $("agendaLunar").textContent = lunarDesc;
+
+    const holBadge = $("agendaHolBadge");
+    if (d.holiday) {
+      holBadge.className = `agenda-hol-badge ${d.holiday.isOffDay ? "rest" : "work"}`;
+      holBadge.textContent = d.holiday.isOffDay ? `${d.holiday.name} · 休` : `${d.holiday.name} · 班`;
+    } else {
+      holBadge.className = "agenda-hol-badge hidden";
+    }
+
+    const events = d.events || [];
+    const todos = d.todos || [];
+    const activeTodoCount = todos.filter((t) => !t.done).length;
+    const doneTodoCount = todos.length - activeTodoCount;
+
+    const badges = $("agendaSummaryBadges");
+    badges.innerHTML = "";
+    if (events.length === 0 && todos.length === 0) {
+      const chip = document.createElement("span");
+      chip.className = "summary-chip";
+      chip.textContent = "暂无日程";
+      badges.appendChild(chip);
+    } else {
+      if (events.length > 0) {
+        const chip = document.createElement("span");
+        chip.className = "summary-chip has-items";
+        chip.textContent = `${events.length} 日程`;
+        badges.appendChild(chip);
+      }
+      if (todos.length > 0) {
+        const chip = document.createElement("span");
+        chip.className = activeTodoCount > 0 ? "summary-chip has-items" : "summary-chip";
+        chip.textContent = activeTodoCount > 0 ? `${activeTodoCount} 待办` : `已完成 ${doneTodoCount}`;
+        badges.appendChild(chip);
+      }
+    }
+
+    $("eventsBlock").classList.toggle("hidden", events.length === 0);
+    $("eventsCount").textContent = events.length;
+    const evList = $("eventsList");
+    evList.innerHTML = "";
+    for (const ev of events) {
+      const card = document.createElement("div");
+      card.className = "event-card";
+      card.style.setProperty("--ev-color", ev.color || "var(--accent)");
+      const top = document.createElement("div");
+      top.className = "event-top";
+      const tm = document.createElement("span");
+      tm.className = "event-time";
+      tm.textContent = ev.allDay ? "全天" : (ev.startTime || "—");
+      const title = document.createElement("span");
+      title.className = "event-title";
+      title.textContent = ev.title;
+      const tag = document.createElement("span");
+      tag.className = "event-sub-tag";
+      tag.textContent = ev.subscriptionName;
+      top.append(tm, title, tag);
+      card.appendChild(top);
+      const hasDetail = !!(ev.location || ev.description || (ev.endTime && ev.endTime !== ev.startTime) || ev.multiDay);
+      if (state.expandedEventIds.has(ev.id) && hasDetail) {
+        const extra = document.createElement("div");
+        extra.className = "event-extra";
+        const lines = [];
+        if (ev.multiDay) lines.push(`${ev.startDate} 至 ${ev.endDate}`);
+        else if (!ev.allDay && ev.endTime) lines.push(`${ev.startTime} - ${ev.endTime}`);
+        if (ev.location) lines.push(`📍 ${ev.location}`);
+        if (ev.description) lines.push(ev.description);
+        extra.textContent = lines.join("\n");
+        card.appendChild(extra);
+      }
+      if (hasDetail) {
+        card.addEventListener("click", () => {
+          if (state.expandedEventIds.has(ev.id)) state.expandedEventIds.delete(ev.id);
+          else state.expandedEventIds.add(ev.id);
+          renderAgenda();
+        });
+      }
+      evList.appendChild(card);
+    }
+
+    $("todosBlock").classList.toggle("hidden", todos.length === 0);
+    $("todosCount").textContent = doneTodoCount > 0 ? `${activeTodoCount}/${todos.length}` : `${todos.length}`;
+    $("clearDoneBtn").classList.toggle("hidden", doneTodoCount === 0);
+
+    const todoList = $("todosList");
+    todoList.innerHTML = "";
+    for (const t of todos) {
+      const row = document.createElement("div");
+      row.className = `todo-item ${t.done ? "done" : ""}`;
+      const check = document.createElement("button");
+      check.type = "button";
+      check.className = "todo-check";
+      if (t.done) check.innerHTML = `<svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="m20 6-11 11-5-5"/></svg>`;
+      check.addEventListener("click", () => toggleTodoDone(t));
+      row.appendChild(check);
+
+      const content = document.createElement("div");
+      content.className = "todo-content";
+      if (t.time) {
+        const tb = document.createElement("span");
+        tb.className = "todo-time-badge";
+        tb.textContent = t.time;
+        content.appendChild(tb);
+      }
+      const txt = document.createElement("span");
+      txt.className = "todo-text";
+      txt.textContent = t.text;
+      txt.title = "点击编辑";
+      txt.addEventListener("click", () => startInlineEdit(content, txt, t));
+      content.appendChild(txt);
+      row.appendChild(content);
+
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "todo-del";
+      del.textContent = "×";
+      del.addEventListener("click", () => deleteTodo(t.id));
+      row.appendChild(del);
+      todoList.appendChild(row);
+    }
+
+    $("emptyDayHint").classList.toggle("hidden", events.length > 0 || todos.length > 0);
+  }
+
+  function startInlineEdit(_row, txtEl, todo) {
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "todo-edit-input";
+    input.value = todo.text;
+    input.maxLength = 160;
+    txtEl.replaceWith(input);
+    input.focus();
+    input.select();
+
+    let finished = false;
+    const commit = async (save) => {
+      if (finished) return;
+      finished = true;
+      const val = input.value.trim();
+      if (save && val && val !== todo.text) {
+        try {
+          await api(`/api/todos/${todo.id}`, { method: "PATCH", body: JSON.stringify({ text: val }) });
+          await loadMonth(state.viewYear, state.viewMonth);
+          return;
+        } catch (e) { showToast(e.message, true); }
+      }
+      renderAgenda();
+    };
+    input.addEventListener("blur", () => commit(true));
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); commit(true); }
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); commit(false); }
+    });
+  }
+
+  async function toggleTodoDone(todo) {
+    try {
+      await api(`/api/todos/${todo.id}`, { method: "PATCH", body: JSON.stringify({ done: !todo.done }) });
+      await loadMonth(state.viewYear, state.viewMonth);
+    } catch (e) { showToast(e.message, true); }
+  }
+
+  async function deleteTodo(id) {
+    try {
+      await api(`/api/todos/${id}`, { method: "DELETE" });
+      await loadMonth(state.viewYear, state.viewMonth);
+    } catch (e) { showToast(e.message, true); }
+  }
+
+  async function clearCompletedTodos() {
+    const d = getSelectedDayObj();
+    if (!d || !d.todos) return;
+    const done = d.todos.filter((t) => t.done);
+    if (done.length === 0) return;
+    try {
+      for (const t of done) await api(`/api/todos/${t.id}`, { method: "DELETE" });
+      await loadMonth(state.viewYear, state.viewMonth);
+      showToast(`已清理 ${done.length} 条已完成待办`);
+    } catch (e) { showToast(e.message, true); }
+  }
+
+  async function selectDate(dateStr, switchMonth = false) {
+    state.selectedDate = dateStr;
+    if (switchMonth) {
+      const dt = parseDateStr(dateStr);
+      await loadMonth(dt.getFullYear(), dt.getMonth() + 1, true);
+      return;
+    }
+    renderCalendar(false);
+    renderAgenda();
+  }
+
+  async function loadMonth(year, month, animate = false) {
+    if (month < 1) { year--; month = 12; }
+    if (month > 12) { year++; month = 1; }
+    const changed = year !== state.viewYear || month !== state.viewMonth;
+    state.viewYear = year;
+    state.viewMonth = month;
+    try {
+      const mv = await api(`/api/month?year=${year}&month=${month}`);
+      state.monthData = mv;
+      if (mv.countdown) state.countdown = mv.countdown;
+      if (!mv.days.some((d) => d.date === state.selectedDate)) {
+        const todayStr = localDateStr();
+        if (mv.days.some((d) => d.date === todayStr && d.inMonth)) state.selectedDate = todayStr;
+        else state.selectedDate = `${year}-${String(month).padStart(2, "0")}-01`;
+      }
+      renderCalendar(animate || changed);
+      renderAgenda();
+      renderCountdownCard();
+    } catch (e) { showToast(e.message, true); }
+  }
+
+  function renderSettingsControls() {
+    const s = state.settings;
+    $("optShowSeconds").checked = s.showSeconds !== false;
+    $("optWeatherEnabled").checked = s.weatherEnabled !== false;
+    $("optTakeover").checked = !!s.takeoverTaskbarClock;
+    $("optHotkey").checked = !!s.enableHotkey;
+    $("optAutostart").checked = !!s.autostart;
+    $("optAutoTimeSync").checked = !!s.autoTimeSync;
+    applyTheme(s.theme);
+    applyAgendaExpandedUI(!!s.agendaExpanded);
+    renderHeader();
+    renderWeather();
+    renderWorkSettings();
+    renderClockFormat();
+    renderCountdownCard();
+    renderTimeSyncStatus();
+  }
+
+  function formatRelTime(iso) {
+    if (!iso) return "尚未同步";
+    const dt = new Date(iso);
+    const diffSec = Math.floor((Date.now() - dt.getTime()) / 1000);
+    if (diffSec < 60) return "刚刚同步";
+    if (diffSec < 3600) return `${Math.floor(diffSec / 60)} 分钟前`;
+    if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} 小时前`;
+    return `${dt.getMonth() + 1}月${dt.getDate()}日`;
+  }
+
+  function renderSwatches() {
+    const box = $("colorSwatches");
+    box.innerHTML = "";
+    for (const c of SWATCH_COLORS) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `swatch ${state.selectedColor === c ? "active" : ""}`;
+      btn.style.background = c;
+      btn.addEventListener("click", () => { state.selectedColor = c; renderSwatches(); });
+      box.appendChild(btn);
+    }
+  }
+
+  function renderSubscriptions() {
+    const list = $("subsList");
+    const subs = state.subscriptions || [];
+    $("subCount").textContent = subs.length;
+    list.innerHTML = "";
+    if (subs.length === 0) {
+      list.innerHTML = `<div class="empty-hint">暂无订阅，可粘贴世界杯 / NBA / F1 等 .ics 链接</div>`;
+      return;
+    }
+    for (const sub of subs) {
+      const card = document.createElement("div");
+      card.className = "sub-card";
+      const top = document.createElement("div");
+      top.className = "sub-card-top";
+      const dot = document.createElement("span");
+      dot.className = "sub-dot";
+      dot.style.background = sub.color || "var(--accent)";
+      const name = document.createElement("span");
+      name.className = "sub-name";
+      name.textContent = sub.name;
+      const toggle = document.createElement("input");
+      toggle.type = "checkbox";
+      toggle.className = "toggle";
+      toggle.checked = !!sub.enabled;
+      toggle.style.transform = "scale(0.84)";
+      toggle.addEventListener("change", async () => {
+        try {
+          await api(`/api/subscriptions/${sub.id}`, { method: "PATCH", body: JSON.stringify({ enabled: toggle.checked }) });
+          sub.enabled = toggle.checked;
+          await loadMonth(state.viewYear, state.viewMonth);
+        } catch (e) { toggle.checked = !toggle.checked; showToast(e.message, true); }
+      });
+      top.append(dot, name, toggle);
+      card.appendChild(top);
+      const meta = document.createElement("div");
+      meta.className = "sub-meta";
+      meta.textContent = `${sub.eventCount || 0} 条日程 · ${formatRelTime(sub.lastSync)}`;
+      card.appendChild(meta);
+      if (sub.lastError) {
+        const errEl = document.createElement("div");
+        errEl.className = "sub-err";
+        errEl.textContent = `同步异常：${sub.lastError}`;
+        card.appendChild(errEl);
+      }
+      const actions = document.createElement("div");
+      actions.className = "sub-actions";
+      const syncBtn = document.createElement("button");
+      syncBtn.type = "button";
+      syncBtn.className = "sub-mini-btn";
+      syncBtn.textContent = "刷新";
+      syncBtn.addEventListener("click", async () => {
+        syncBtn.disabled = true; syncBtn.textContent = "刷新中...";
+        try {
+          const res = await api(`/api/subscriptions/sync?id=${encodeURIComponent(sub.id)}`, { method: "POST" });
+          state.subscriptions = res.subscriptions || state.subscriptions;
+          renderSubscriptions();
+          await loadMonth(state.viewYear, state.viewMonth);
+          showToast("订阅已更新");
+        } catch (e) { await refreshBootstrap(); showToast(e.message, true); }
+      });
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "sub-mini-btn del";
+      delBtn.textContent = "删除";
+      delBtn.addEventListener("click", async () => {
+        try {
+          await api(`/api/subscriptions/${sub.id}`, { method: "DELETE" });
+          state.subscriptions = state.subscriptions.filter((x) => x.id !== sub.id);
+          renderSubscriptions();
+          await loadMonth(state.viewYear, state.viewMonth);
+          showToast("已删除订阅");
+        } catch (e) { showToast(e.message, true); }
+      });
+      actions.append(syncBtn, delBtn);
+      card.appendChild(actions);
+      list.appendChild(card);
+    }
+  }
+
+  function openDrawer(tab = "settings") {
+    state.drawerOpen = true;
+    $("drawer").classList.add("open");
+    $("drawer").setAttribute("aria-hidden", "false");
+    switchDrawerTab(tab);
+  }
+
+  function closeDrawer(instant = false) {
+    closeTimePicker();
+    closeCustomAccentPanel();
+    state.workConfigExpanded = false;
+    state.drawerOpen = false;
+    const dr = $("drawer");
+    if (instant) dr.classList.add("no-anim");
+    dr.classList.remove("open");
+    dr.setAttribute("aria-hidden", "true");
+    $("tabSettings").scrollTop = 0;
+    if (instant) {
+      void dr.offsetWidth;
+      dr.classList.remove("no-anim");
+    }
+    if (state.collapsedBeforeDrawer) {
+      state.collapsedBeforeDrawer = false;
+      setAgendaExpanded(false, false);
+    }
+  }
+
+  function setWeatherCityPickerOpen(open) {
+    const box = $("wpCityPicker");
+    const btn = $("wpCityBtn");
+    if (!box || !btn) return;
+    box.classList.toggle("hidden", !open);
+    btn.classList.toggle("open", !!open);
+    btn.setAttribute("aria-expanded", String(!!open));
+    if (!open) {
+      $("wpResults").classList.add("hidden");
+      $("wpSearchInput").value = "";
+    } else {
+      setTimeout(() => $("wpSearchInput").focus(), 40);
+    }
+  }
+
+  function resetToDefaultView(instant = false) {
+    closeQuickCountdownModal();
+    closeDayContextMenu();
+    closeTimePicker();
+    closeDatePicker();
+    setWeatherCityPickerOpen(false);
+    $("countdownPopover").classList.add("hidden");
+    $("weatherPopover").classList.add("hidden");
+    $("ymPopover").classList.add("hidden");
+    if (state.drawerOpen) closeDrawer(instant);
+
+    const now = new Date();
+    const nowStr = localDateStr(now);
+    const curY = now.getFullYear();
+    const curM = now.getMonth() + 1;
+    if (state.viewYear !== curY || state.viewMonth !== curM || state.selectedDate !== nowStr) {
+      state.selectedDate = nowStr;
+      loadMonth(curY, curM, false);
+    }
+  }
+
+  function switchDrawerTab(tab) {
+    document.querySelectorAll("#drawerTabs .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.tab === tab);
+    });
+    $("tabSettings").classList.toggle("hidden", tab !== "settings");
+    $("tabSubs").classList.toggle("hidden", tab !== "subs");
+  }
+
+  function renderYMPopover() {
+    $("ymYearLabel").textContent = `${state.pickerYear}年`;
+    const box = $("ymMonths");
+    box.innerHTML = "";
+    for (let m = 1; m <= 12; m++) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `ym-month-btn ${state.pickerYear === state.viewYear && m === state.viewMonth ? "active" : ""}`;
+      b.textContent = `${m}月`;
+      b.addEventListener("click", async () => { $("ymPopover").classList.add("hidden"); await loadMonth(state.pickerYear, m, true); });
+      box.appendChild(b);
+    }
+  }
+
+  async function saveSettingsPatch(patch) {
+    const next = { ...state.settings, ...patch };
+    const saved = await api("/api/settings", { method: "PUT", body: JSON.stringify(next) });
+    state.settings = saved;
+    renderSettingsControls();
+    return saved;
+  }
+
+  async function refreshBootstrap() {
+    const data = await api("/api/bootstrap");
+    state.today = data.today;
+    state.settings = data.settings;
+    if (data.systemTheme) state.systemTheme = data.systemTheme;
+    if (data.clockFormat) {
+      state.clockFormat = data.clockFormat;
+      if (state.appliedTaskbarSeconds === null) {
+        state.appliedTaskbarSeconds = !!data.clockFormat.showSeconds;
+      }
+    }
+    state.workToday = data.workToday || null;
+    state.countdown = data.countdown || null;
+    state.upcomingHolidays = data.upcomingHolidays || [];
+    state.countdowns = data.countdowns || [];
+    state.subscriptions = data.subscriptions || [];
+    state.weather = data.weather || null;
+    state.timeSync = data.timeSync || null;
+    state.version = data.version || "1.5.5";
+    $("appVersion").textContent = `v${state.version}`;
+    renderSettingsControls();
+    renderSubscriptions();
+    renderWeather();
+    renderCountdownCard();
+    renderTimeSyncStatus();
+  }
+
+  async function switchWeatherCity(opt) {
+    try {
+      const res = await api("/api/weather/city", { method: "PUT", body: JSON.stringify(opt) });
+      state.weather = res.weather;
+      state.settings = res.settings;
+      setWeatherCityPickerOpen(false);
+      renderWeather();
+      showToast(`已切换城市：${opt.name || opt.city}`);
+    } catch (e) { showToast(e.message, true); }
+  }
+
+  async function searchWeatherCities() {
+    const q = $("wpSearchInput").value.trim();
+    if (!q) return;
+    const btn = $("wpSearchBtn");
+    btn.disabled = true;
+    try {
+      const list = await api(`/api/weather/search?q=${encodeURIComponent(q)}`);
+      const box = $("wpResults");
+      box.innerHTML = "";
+      if (!list || list.length === 0) {
+        box.innerHTML = `<div class="wp-desc" style="padding:4px 6px;">未找到相关城市</div>`;
+      } else {
+        for (const item of list) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "wp-result-btn";
+          const sub = [item.admin1, item.country !== "中国" ? item.country : ""].filter(Boolean).join(" · ");
+          b.textContent = sub ? `${item.name}（${sub}）` : item.name;
+          b.addEventListener("click", () => switchWeatherCity(item));
+          box.appendChild(b);
+        }
+      }
+      box.classList.remove("hidden");
+    } catch (e) { showToast(e.message, true); }
+    finally { btn.disabled = false; }
+  }
+
+  function normalizeTodoTime(raw) {
+    const s = raw.trim().replaceAll("：", ":");
+    if (!s) return "";
+    const m = /^(\d{1,2}):(\d{1,2})$/.exec(s);
+    if (!m) return null;
+    const hh = Number(m[1]), mm = Number(m[2]);
+    if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
+    return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+  }
+
+  async function submitTodo() {
+    const text = $("todoInput").value.trim();
+    if (!text) return;
+    const normTime = normalizeTodoTime($("todoTime").value);
+    if (normTime === null) { showToast("时间格式请填如 09:30 或 19:00", true); return; }
+    try {
+      await api("/api/todos", {
+        method: "POST",
+        body: JSON.stringify({ date: state.selectedDate || localDateStr(), text, time: normTime }),
+      });
+      $("todoInput").value = "";
+      $("todoTime").value = "";
+      setTimeInputVisible(false);
+      await loadMonth(state.viewYear, state.viewMonth);
+      showToast("已添加待办");
+    } catch (err) { showToast(err.message, true); }
+  }
+
+  async function jumpToToday() {
+    const todayStr = localDateStr();
+    const now = new Date();
+    state.selectedDate = todayStr;
+    await loadMonth(now.getFullYear(), now.getMonth() + 1, true);
+  }
+
+  function setTimeInputVisible(show) {
+    $("todoTime").classList.toggle("hidden", !show);
+    $("todoTimeToggle").classList.toggle("active", show);
+    if (show) $("todoTime").focus();
+  }
+
+  // --- Day Right-Click Context Menu & Quick Countdown Modal ---
+
+  function closeDayContextMenu() {
+    $("dayContextMenu").classList.add("hidden");
+    document.querySelectorAll(".day-cell.is-ctx-target").forEach((el) => el.classList.remove("is-ctx-target"));
+    state.ctxDay = null;
+  }
+
+  function openDayContextMenu(e, dayObj, cellEl) {
+    closeDayContextMenu();
+    $("ymPopover").classList.add("hidden");
+    $("weatherPopover").classList.add("hidden");
+    $("countdownPopover").classList.add("hidden");
+    closeTimePicker();
+    closeDatePicker();
+
+    state.ctxDay = dayObj;
+    if (cellEl) cellEl.classList.add("is-ctx-target");
+
+    const wk = WEEKDAYS_CN[dayObj.weekday] || "";
+    const tag = (dayObj.festivals && dayObj.festivals[0]) || dayObj.jieQi || (dayObj.holiday ? dayObj.holiday.name : `${dayObj.lunarMonth}${dayObj.lunarDay}`);
+    $("ctxHeader").textContent = `${dayObj.month}月${dayObj.day}日 ${wk} · ${tag}`;
+    $("ctxTodayDiv").classList.toggle("hidden", !!dayObj.isToday);
+    $("ctxTodayBtn").classList.toggle("hidden", !!dayObj.isToday);
+
+    const menu = $("dayContextMenu");
+    menu.classList.remove("hidden");
+    const appRect = $("app").getBoundingClientRect();
+    const mW = menu.offsetWidth || 168;
+    const mH = menu.offsetHeight || 152;
+    let x = e.clientX - appRect.left;
+    let y = e.clientY - appRect.top;
+    if (x + mW > appRect.width - 8) x = appRect.width - mW - 8;
+    if (y + mH > appRect.height - 8) y = appRect.height - mH - 8;
+    menu.style.left = `${Math.max(8, x)}px`;
+    menu.style.top = `${Math.max(8, y)}px`;
+  }
+
+  function renderQcdSwatches() {
+    const box = $("qcdSwatches");
+    box.innerHTML = "";
+    for (const c of SWATCH_COLORS) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `swatch ${state.qcdColor === c ? "active" : ""}`;
+      b.style.background = c;
+      b.addEventListener("click", () => { state.qcdColor = c; renderQcdSwatches(); });
+      box.appendChild(b);
+    }
+  }
+
+  function openQuickCountdownModal(dayObj) {
+    state.qcdDate = dayObj.date;
+    state.qcdColor = SWATCH_COLORS[(state.countdowns.length) % SWATCH_COLORS.length];
+    const now = new Date();
+    const todayZero = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const targetZero = parseDateStr(dayObj.date);
+    const diff = Math.round((targetZero - todayZero) / 86400000);
+    const diffText = diff === 0 ? "就是今天" : diff > 0 ? `还有 ${diff} 天` : `已过 ${-diff} 天`;
+    $("qcdDateTag").textContent = `${dayObj.month}月${dayObj.day}日 · ${diffText}`;
+
+    const suggested = (dayObj.festivals && dayObj.festivals[0])
+      || (dayObj.holiday ? dayObj.holiday.name : "")
+      || dayObj.jieQi
+      || "";
+    $("qcdNameInput").value = suggested;
+    $("qcdPinnedInput").checked = (state.countdowns.length === 0);
+    $("qcdYearlyInput").checked = false;
+    renderQcdSwatches();
+
+    $("quickCdBackdrop").classList.remove("hidden");
+    setTimeout(() => {
+      const inp = $("qcdNameInput");
+      inp.focus();
+      inp.select();
+    }, 30);
+  }
+
+  function closeQuickCountdownModal() {
+    $("quickCdBackdrop").classList.add("hidden");
+    state.qcdDate = "";
+  }
+
+  async function copyDaySummary(d) {
+    const wk = WEEKDAYS_CN[d.weekday] || "";
+    const parts = [`${d.year}年${d.month}月${d.day}日 ${wk}`, `${d.ganZhiYear}${d.shengXiao}年 ${d.lunarMonth}${d.lunarDay}`];
+    if (d.jieQi) parts.push(d.jieQi);
+    else if (d.festivals && d.festivals.length > 0) parts.push(d.festivals[0]);
+    if (d.holiday) parts.push(`${d.holiday.name}(${d.holiday.isOffDay ? "休" : "班"})`);
+    const text = parts.join(" · ");
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+    showToast("已复制日期信息");
+  }
+
+  function bindEvents() {
+    $("todayJumpHeader").addEventListener("click", jumpToToday);
+    $("backTodayBtn").addEventListener("click", jumpToToday);
+    $("prevMonthBtn").addEventListener("click", () => loadMonth(state.viewYear, state.viewMonth - 1, true));
+    $("nextMonthBtn").addEventListener("click", () => loadMonth(state.viewYear, state.viewMonth + 1, true));
+
+    $("agendaToggleBtn").addEventListener("click", () => setAgendaExpanded(!state.settings.agendaExpanded, false));
+    $("agendaBarLeft").addEventListener("click", () => setAgendaExpanded(!state.settings.agendaExpanded, false));
+    $("agendaQuickAddBtn").addEventListener("click", (e) => { e.stopPropagation(); setAgendaExpanded(true, true); });
+    $("clearDoneBtn").addEventListener("click", clearCompletedTodos);
+
+    // Popovers mutual exclusion
+    $("monthPickerBtn").addEventListener("click", (e) => {
+      e.stopPropagation();
+      $("weatherPopover").classList.add("hidden");
+      $("countdownPopover").classList.add("hidden");
+      const pop = $("ymPopover");
+      if (pop.classList.contains("hidden")) { state.pickerYear = state.viewYear; renderYMPopover(); pop.classList.remove("hidden"); }
+      else pop.classList.add("hidden");
+    });
+    $("ymPrevYear").addEventListener("click", (e) => { e.stopPropagation(); state.pickerYear--; renderYMPopover(); });
+    $("ymNextYear").addEventListener("click", (e) => { e.stopPropagation(); state.pickerYear++; renderYMPopover(); });
+
+    $("weatherPill").addEventListener("click", (e) => {
+      e.stopPropagation();
+      $("ymPopover").classList.add("hidden");
+      $("countdownPopover").classList.add("hidden");
+      const willOpen = $("weatherPopover").classList.contains("hidden");
+      if (!willOpen) setWeatherCityPickerOpen(false);
+      $("weatherPopover").classList.toggle("hidden", !willOpen);
+    });
+    $("wpCityBtn").addEventListener("click", (e) => {
+      e.stopPropagation();
+      setWeatherCityPickerOpen($("wpCityPicker").classList.contains("hidden"));
+    });
+    $("wpRefreshBtn").addEventListener("click", async () => {
+      try { state.weather = await api("/api/weather/refresh", { method: "POST" }); renderWeather(); showToast("天气已更新"); }
+      catch (e) { showToast(e.message, true); }
+    });
+    $("wpSearchBtn").addEventListener("click", searchWeatherCities);
+    $("wpSearchInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); searchWeatherCities(); }
+    });
+
+    $("calCountdownPill").addEventListener("click", (e) => {
+      e.stopPropagation();
+      $("ymPopover").classList.add("hidden");
+      $("weatherPopover").classList.add("hidden");
+      closeDayContextMenu();
+      const pop = $("countdownPopover");
+      if (pop.classList.contains("hidden")) {
+        renderCountdownPopover();
+        const tbRect = $("calCountdownPill").closest(".cal-toolbar").getBoundingClientRect();
+        const appRect = $("app").getBoundingClientRect();
+        const topPx = Math.round(tbRect.bottom - appRect.top + 6);
+        pop.style.top = `${topPx}px`;
+        pop.style.maxHeight = `${Math.max(240, Math.round(appRect.height - topPx - 14))}px`;
+        pop.classList.remove("hidden");
+      } else {
+        closeDatePicker();
+        pop.classList.add("hidden");
+      }
+    });
+
+    $("countdownCard").addEventListener("click", () => {
+      closeDatePicker();
+      $("ymPopover").classList.add("hidden");
+      $("weatherPopover").classList.add("hidden");
+      $("countdownPopover").classList.add("hidden");
+      closeDayContextMenu();
+      state.collapsedBeforeDrawer = !state.settings.agendaExpanded;
+      if (state.collapsedBeforeDrawer) setAgendaExpanded(true, false);
+      state.workConfigExpanded = state.settings.workEnabled !== false;
+      renderWorkSettings();
+      openDrawer("settings");
+      setTimeout(() => {
+        const grp = $("workSettingsGroup");
+        if (grp) grp.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 220);
+    });
+
+    // Work schedule controls & custom inline time picker
+    const toggleWorkExpanded = () => {
+      if (state.settings.workEnabled === false) return;
+      state.workConfigExpanded = !state.workConfigExpanded;
+      if (!state.workConfigExpanded) closeTimePicker();
+      renderWorkSettings();
+    };
+    $("wkSummaryRow").addEventListener("click", (e) => {
+      if (e.target === $("wkEnabled") || $("wkExpandBtn").contains(e.target)) return;
+      toggleWorkExpanded();
+    });
+    $("wkExpandBtn").addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleWorkExpanded();
+    });
+    $("wkEnabled").addEventListener("click", (e) => e.stopPropagation());
+    $("wkEnabled").addEventListener("change", (e) => {
+      if (!e.target.checked) {
+        state.workConfigExpanded = false;
+        closeTimePicker();
+      }
+      updateWorkSettings({ workEnabled: e.target.checked });
+    });
+    $("wkStartBtn").addEventListener("click", (e) => { e.stopPropagation(); openTimePicker("start"); });
+    $("wkEndBtn").addEventListener("click", (e) => { e.stopPropagation(); openTimePicker("end"); });
+    $("tpDoneBtn").addEventListener("click", closeTimePicker);
+    document.querySelectorAll("#tpQuickMins .tp-qmin").forEach((b) => {
+      b.addEventListener("click", () => applyTimeSelection(state.tpHour, Number(b.dataset.min)));
+    });
+    $("wkRespectHol").addEventListener("change", (e) => updateWorkSettings({ workRespectHolidays: e.target.checked }));
+
+    document.querySelectorAll("#wkPresets .wk-preset-chip").forEach((b) => {
+      b.addEventListener("click", () => {
+        closeTimePicker();
+        updateWorkSettings({ workStart: b.dataset.start, workEnd: b.dataset.end });
+      });
+    });
+    document.querySelectorAll("#wkRestModeSeg .seg-btn").forEach((b) => {
+      b.addEventListener("click", () => updateWorkSettings({ workRestMode: b.dataset.mode }));
+    });
+    document.querySelectorAll("#wkAltCurrentSeg .seg-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        const wantBig = b.dataset.big === "1";
+        const anchor = mondayOf(new Date());
+        if (!wantBig) anchor.setDate(anchor.getDate() - 7);
+        updateWorkSettings({ workAltBigWeekAnchor: localDateStr(anchor) });
+      });
+    });
+
+    // Custom mini date picker for countdown add form
+    $("cdDateBtn").addEventListener("click", (e) => { e.stopPropagation(); openDatePicker(); });
+    $("dpPrevMonth").addEventListener("click", () => {
+      state.dpMonth--;
+      if (state.dpMonth < 1) { state.dpMonth = 12; state.dpYear--; }
+      renderDatePicker();
+    });
+    $("dpNextMonth").addEventListener("click", () => {
+      state.dpMonth++;
+      if (state.dpMonth > 12) { state.dpMonth = 1; state.dpYear++; }
+      renderDatePicker();
+    });
+    $("dpTodayBtn").addEventListener("click", () => {
+      state.cdDraftDate = localDateStr();
+      updateCdDateButton();
+      closeDatePicker();
+    });
+
+    $("countdownAddForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const name = $("cdNameInput").value.trim();
+      const date = state.cdDraftDate;
+      const yearly = $("cdYearlyInput").checked;
+      if (!name) { $("cdNameInput").focus(); return; }
+      if (!date) {
+        if ($("cdDatePicker").classList.contains("hidden")) openDatePicker();
+        showToast("请先选择日期", true);
+        return;
+      }
+      try {
+        const color = SWATCH_COLORS[(state.countdowns.length) % SWATCH_COLORS.length];
+        state.countdowns = await api("/api/countdowns", {
+          method: "POST",
+          body: JSON.stringify({ name, date, yearly, color, pinned: state.countdowns.length === 0 }),
+        });
+        $("cdNameInput").value = "";
+        state.cdDraftDate = "";
+        $("cdYearlyInput").checked = false;
+        closeDatePicker();
+        updateCdDateButton();
+        renderCountdownPopover();
+        renderCountdownCard();
+        showToast("已添加倒数日");
+      } catch (err) { showToast(err.message, true); }
+    });
+
+    // Day right-click context menu actions
+    document.querySelectorAll("#dayContextMenu .ctx-item").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const d = state.ctxDay;
+        const action = btn.dataset.ctx;
+        closeDayContextMenu();
+        if (!d) return;
+        if (action === "countdown") {
+          openQuickCountdownModal(d);
+        } else if (action === "todo") {
+          await selectDate(d.date, !d.inMonth);
+          await setAgendaExpanded(true, true);
+        } else if (action === "copy") {
+          await copyDaySummary(d);
+        } else if (action === "today") {
+          await jumpToToday();
+        }
+      });
+    });
+
+    $("qcdCancelBtn").addEventListener("click", closeQuickCountdownModal);
+    $("quickCdBackdrop").addEventListener("click", (e) => {
+      if (e.target === $("quickCdBackdrop")) closeQuickCountdownModal();
+    });
+    $("quickCdForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const name = $("qcdNameInput").value.trim();
+      const date = state.qcdDate;
+      if (!name || !date) return;
+      try {
+        state.countdowns = await api("/api/countdowns", {
+          method: "POST",
+          body: JSON.stringify({
+            name,
+            date,
+            yearly: $("qcdYearlyInput").checked,
+            color: state.qcdColor,
+            pinned: $("qcdPinnedInput").checked,
+          }),
+        });
+        closeQuickCountdownModal();
+        renderCountdownPopover();
+        renderCountdownCard();
+        showToast(`已添加倒数日「${name}」`);
+      } catch (err) { showToast(err.message, true); }
+    });
+
+    document.addEventListener("contextmenu", (e) => {
+      const tag = (e.target && e.target.tagName) || "";
+      if (tag !== "INPUT" && tag !== "TEXTAREA") e.preventDefault();
+    });
+
+    document.addEventListener("click", (e) => {
+      const ctx = $("dayContextMenu");
+      if (!ctx.classList.contains("hidden") && !ctx.contains(e.target)) closeDayContextMenu();
+      const ym = $("ymPopover");
+      if (!ym.classList.contains("hidden") && !ym.contains(e.target) && !$("monthPickerBtn").contains(e.target)) ym.classList.add("hidden");
+      const wp = $("weatherPopover");
+      if (!wp.classList.contains("hidden") && !wp.contains(e.target) && !$("weatherPill").contains(e.target)) {
+        setWeatherCityPickerOpen(false);
+        wp.classList.add("hidden");
+      }
+      const cp = $("countdownPopover");
+      if (!cp.classList.contains("hidden") && !cp.contains(e.target) && !$("calCountdownPill").contains(e.target)) {
+        closeDatePicker();
+        cp.classList.add("hidden");
+      }
+      const tp = $("wkTimePicker");
+      if (!tp.classList.contains("hidden") && !tp.contains(e.target) && !$("wkStartBtn").contains(e.target) && !$("wkEndBtn").contains(e.target)) {
+        closeTimePicker();
+      }
+    });
+
+    $("calendarSection").addEventListener("wheel", (e) => {
+      if (state.wheelLock || Math.abs(e.deltaY) < 12) return;
+      state.wheelLock = true;
+      setTimeout(() => { state.wheelLock = false; }, 160);
+      loadMonth(state.viewYear, state.viewMonth + (e.deltaY > 0 ? 1 : -1), true);
+    }, { passive: true });
+
+    $("pinBtn").addEventListener("click", async () => {
+      try {
+        state.settings = await api("/api/window/pin", { method: "POST", body: JSON.stringify({}) });
+        renderHeader();
+        showToast(state.settings.pinned ? "已钉住窗口" : "已取消钉住");
+      } catch (e) { showToast(e.message, true); }
+    });
+    $("themeBtn").addEventListener("click", () => {
+      const next = resolveIsLight(state.settings.theme) ? "dark" : "light";
+      saveSettingsPatch({ theme: next }).catch((e) => showToast(e.message, true));
+    });
+    $("settingsBtn").addEventListener("click", () => {
+      $("weatherPopover").classList.add("hidden");
+      $("countdownPopover").classList.add("hidden");
+      state.workConfigExpanded = false;
+      renderWorkSettings();
+      state.collapsedBeforeDrawer = !state.settings.agendaExpanded;
+      if (state.collapsedBeforeDrawer) setAgendaExpanded(true, false);
+      openDrawer("settings");
+    });
+    $("drawerCloseBtn").addEventListener("click", closeDrawer);
+    document.querySelectorAll("#drawerTabs .seg-btn").forEach((btn) => btn.addEventListener("click", () => switchDrawerTab(btn.dataset.tab)));
+
+    $("todoTimeToggle").addEventListener("click", () => {
+      const hidden = $("todoTime").classList.contains("hidden");
+      setTimeInputVisible(hidden);
+      if (!hidden) $("todoTime").value = "";
+    });
+    $("todoForm").addEventListener("submit", (e) => { e.preventDefault(); submitTodo(); });
+    const onTodoKeyDown = (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submitTodo(); } };
+    $("todoInput").addEventListener("keydown", onTodoKeyDown);
+    $("todoTime").addEventListener("keydown", onTodoKeyDown);
+
+    $("subForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const name = $("subName").value.trim(), url = $("subUrl").value.trim();
+      if (!name || !url) return;
+      const btn = $("subAddBtn"); btn.disabled = true; btn.textContent = "同步中...";
+      try {
+        const sub = await api("/api/subscriptions", { method: "POST", body: JSON.stringify({ name, url, color: state.selectedColor }) });
+        state.subscriptions.push(sub);
+        $("subName").value = ""; $("subUrl").value = "";
+        renderSubscriptions();
+        await loadMonth(state.viewYear, state.viewMonth);
+        showToast(`已添加「${sub.name}」（${sub.eventCount} 条日程）`);
+      } catch (err) { showToast(err.message, true); }
+      finally { btn.disabled = false; btn.textContent = "添加并同步"; }
+    });
+
+    $("syncAllBtn").addEventListener("click", async () => {
+      const btn = $("syncAllBtn"); btn.disabled = true; btn.textContent = "刷新中...";
+      try {
+        const res = await api("/api/subscriptions/sync", { method: "POST" });
+        state.subscriptions = res.subscriptions || [];
+        renderSubscriptions();
+        await loadMonth(state.viewYear, state.viewMonth);
+        showToast(res.error ? `部分失败：${res.error}` : `已同步 ${res.synced || 0} 个订阅`, !!res.error);
+      } catch (e) { showToast(e.message, true); }
+      finally { btn.disabled = false; btn.textContent = "全部刷新"; }
+    });
+
+    $("optShowSeconds").addEventListener("change", (e) => saveSettingsPatch({ showSeconds: e.target.checked }).catch((err) => showToast(err.message, true)));
+    $("optWeatherEnabled").addEventListener("change", async (e) => {
+      try {
+        await saveSettingsPatch({ weatherEnabled: e.target.checked });
+        if (e.target.checked && !state.weather) { state.weather = await api("/api/weather/refresh", { method: "POST" }); renderWeather(); }
+      } catch (err) { showToast(err.message, true); }
+    });
+    $("optTakeover").addEventListener("change", (e) => saveSettingsPatch({ takeoverTaskbarClock: e.target.checked }).catch((err) => showToast(err.message, true)));
+    $("optHotkey").addEventListener("change", (e) => saveSettingsPatch({ enableHotkey: e.target.checked }).catch((err) => showToast(err.message, true)));
+    $("optAutostart").addEventListener("change", (e) => saveSettingsPatch({ autostart: e.target.checked }).catch((err) => showToast(err.message, true)));
+    document.querySelectorAll("#themeSegmented .seg-btn").forEach((btn) => btn.addEventListener("click", () => saveSettingsPatch({ theme: btn.dataset.themeVal }).catch((err) => showToast(err.message, true))));
+    document.querySelectorAll("#accentPicker .accent-swatch").forEach((btn) => btn.addEventListener("click", () => {
+      const val = btn.dataset.accent;
+      if (val === "custom") {
+        if (state.customAccentOpen) closeCustomAccentPanel();
+        else openCustomAccentPanel();
+        return;
+      }
+      closeCustomAccentPanel();
+      saveSettingsPatch({ accentColor: val }).catch((err) => showToast(err.message, true));
+    }));
+    const onSliderChange = () => {
+      const h = Number($("capHueSlider").value);
+      const s = Number($("capSatSlider").value);
+      const hex = hslToHex(h, s, 48);
+      syncCustomAccentControls(hex);
+      applyAccentPalette(hex, resolveIsLight(state.settings.theme));
+      scheduleCustomAccentSave(hex);
+    };
+    $("capHueSlider").addEventListener("input", onSliderChange);
+    $("capSatSlider").addEventListener("input", onSliderChange);
+    $("capHexInput").addEventListener("input", (e) => {
+      const raw = e.target.value.trim();
+      const candidate = raw.startsWith("#") ? raw : `#${raw}`;
+      if (isCustomHex(candidate)) {
+        const hex = candidate.toLowerCase();
+        syncCustomAccentControls(hex);
+        applyAccentPalette(hex, resolveIsLight(state.settings.theme));
+        scheduleCustomAccentSave(hex);
+      }
+    });
+    $("capHexInput").addEventListener("blur", () => {
+      $("capHexInput").value = state.customAccentHex;
+    });
+    $("capDoneBtn").addEventListener("click", closeCustomAccentPanel);
+    document.querySelectorAll("#clockFmtSeg .seg-btn").forEach((btn) => btn.addEventListener("click", async () => {
+      const preset = btn.dataset.preset;
+      if (!preset) return;
+      const segBtns = Array.from(document.querySelectorAll("#clockFmtSeg .seg-btn"));
+      segBtns.forEach((b) => { b.disabled = true; });
+      try {
+        const res = await api("/api/system/clock-format", {
+          method: "PUT",
+          body: JSON.stringify({ preset }),
+        });
+        state.clockFormat = res;
+        renderClockFormat();
+        const msg = preset === "default"
+          ? `已恢复默认格式：${res.preview}`
+          : `已切换任务栏日期：${res.preview}`;
+        showToast(msg);
+      } catch (e) {
+        showToast(e.message, true);
+      } finally {
+        segBtns.forEach((b) => { b.disabled = false; });
+      }
+    }));
+    $("optTaskbarSeconds").addEventListener("change", async (e) => {
+      const cb = e.target;
+      const desired = cb.checked;
+      cb.disabled = true;
+      try {
+        const res = await api("/api/system/clock-seconds", {
+          method: "PUT",
+          body: JSON.stringify({ showSeconds: desired }),
+        });
+        state.clockFormat = res;
+        if (res.secondsLiveSupported) {
+          state.appliedTaskbarSeconds = !!res.showSeconds;
+          showToast(res.showSeconds ? "任务栏时钟已开启显示秒数" : "任务栏时钟已关闭显示秒数");
+        } else if (needsExplorerRestartForSeconds(res)) {
+          showToast(res.showSeconds ? "已开启任务栏秒数，点击「重启任务栏」立即生效" : "已关闭任务栏秒数，点击「重启任务栏」立即生效");
+        } else {
+          showToast("已还原任务栏秒数设置，无需重启任务栏");
+        }
+        renderClockFormat();
+      } catch (err) {
+        cb.checked = !desired;
+        showToast(err.message, true);
+      } finally {
+        cb.disabled = false;
+      }
+    });
+    $("restartExplorerBtn").addEventListener("click", async () => {
+      const btn = $("restartExplorerBtn");
+      btn.disabled = true;
+      btn.textContent = "重启中...";
+      try {
+        await api("/api/system/restart-explorer", { method: "POST" });
+        state.appliedTaskbarSeconds = !!(state.clockFormat && state.clockFormat.showSeconds);
+        renderClockFormat();
+        showToast("任务栏已重启，秒数设置已生效");
+      } catch (err) {
+        showToast(err.message, true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "重启任务栏";
+      }
+    });
+
+    $("optAutoTimeSync").addEventListener("change", async (e) => {
+      const cb = e.target;
+      const desired = cb.checked;
+      cb.disabled = true;
+      try {
+        const res = await api("/api/time/auto", {
+          method: "PUT",
+          body: JSON.stringify({ enabled: desired }),
+        });
+        state.settings = res.settings || state.settings;
+        if (res.timeSync) state.timeSync = res.timeSync;
+        renderSettingsControls();
+        updateClock();
+        if (desired) {
+          const elevated = state.timeSync && state.timeSync.isElevated;
+          showToast(elevated ? "已开启自动校时（管理员模式，免弹窗）" : "已开启自动校时（后台静默同步，后续免弹窗）");
+        } else {
+          showToast("已关闭自动校时");
+        }
+      } catch (err) {
+        cb.checked = !desired;
+        showToast(err.message, true);
+      } finally {
+        cb.disabled = false;
+      }
+    });
+
+    $("syncTimeBtn").addEventListener("click", async () => {
+      const btn = $("syncTimeBtn"); btn.disabled = true; btn.textContent = "校准中...";
+      try {
+        state.timeSync = await api("/api/time/sync", { method: "POST" });
+        renderTimeSyncStatus();
+        updateClock();
+        showToast("系统时间已与网络校准");
+      } catch (e) { showToast(e.message, true); }
+      finally { btn.disabled = false; btn.textContent = "校准"; }
+    });
+
+    $("quitAppBtn").addEventListener("click", async () => { try { await api("/api/app/quit", { method: "POST" }); } catch {} });
+
+    document.addEventListener("keydown", (e) => {
+      const tag = (document.activeElement && document.activeElement.tagName) || "";
+      const inInput = tag === "INPUT" || tag === "TEXTAREA";
+      if (e.key === "Escape") {
+        if (!$("quickCdBackdrop").classList.contains("hidden")) { closeQuickCountdownModal(); return; }
+        if (!$("dayContextMenu").classList.contains("hidden")) { closeDayContextMenu(); return; }
+        if (!$("wkTimePicker").classList.contains("hidden")) { closeTimePicker(); return; }
+        if (!$("cdDatePicker").classList.contains("hidden")) { closeDatePicker(); return; }
+        if (!$("countdownPopover").classList.contains("hidden")) { $("countdownPopover").classList.add("hidden"); return; }
+        if (!$("weatherPopover").classList.contains("hidden")) { setWeatherCityPickerOpen(false); $("weatherPopover").classList.add("hidden"); return; }
+        if (!$("ymPopover").classList.contains("hidden")) { $("ymPopover").classList.add("hidden"); return; }
+        if (state.drawerOpen) { closeDrawer(); return; }
+        if (!inInput) { e.preventDefault(); api("/api/window/hide", { method: "POST" }).catch(() => {}); }
+        return;
+      }
+      if (inInput || state.drawerOpen) return;
+      if (e.key === "Home" || e.key === "t" || e.key === "T") { e.preventDefault(); jumpToToday(); }
+      else if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown") {
+        e.preventDefault();
+        const delta = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
+        const dt = parseDateStr(state.selectedDate || localDateStr());
+        dt.setDate(dt.getDate() + delta);
+        selectDate(localDateStr(dt), dt.getFullYear() !== state.viewYear || dt.getMonth() + 1 !== state.viewMonth);
+      }
+    });
+  }
+
+  function startClockTimer() {
+    if (state.clockTimer !== null) return;
+    updateClock();
+    state.clockTimer = setInterval(updateClock, 1000);
+  }
+
+  function stopClockTimer() {
+    if (state.clockTimer !== null) {
+      clearInterval(state.clockTimer);
+      state.clockTimer = null;
+    }
+  }
+
+  window.__onPopupHidden = () => {
+    stopClockTimer();
+    resetToDefaultView(true);
+  };
+
+  window.__onPopupShown = async () => {
+    resetToDefaultView(true);
+    const shell = $("app");
+    shell.classList.remove("entering");
+    void shell.offsetWidth;
+    shell.classList.add("entering");
+    startClockTimer();
+    const nowStr = localDateStr();
+    if (!state.today || state.today.date !== nowStr) {
+      await refreshBootstrap();
+      state.selectedDate = nowStr;
+      await loadMonth(new Date().getFullYear(), new Date().getMonth() + 1);
+    }
+  };
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) stopClockTimer();
+    else startClockTimer();
+  });
+
+  window.__onBackendEvent = async (eventType) => {
+    if (eventType === "settings_updated") {
+      try { state.settings = await api("/api/settings"); renderSettingsControls(); } catch {}
+    } else if (eventType === "system_theme_changed") {
+      try {
+        const st = await api("/api/system/theme");
+        if (st) state.systemTheme = st;
+        applyTheme(state.settings.theme);
+      } catch {}
+    } else if (eventType === "clock_format_changed") {
+      try {
+        const cf = await api("/api/system/clock-format");
+        if (cf) {
+          state.clockFormat = cf;
+          renderClockFormat();
+        }
+      } catch {}
+    } else if (eventType === "explorer_restarted") {
+      try {
+        const cf = await api("/api/system/clock-format");
+        if (cf) {
+          state.clockFormat = cf;
+          state.appliedTaskbarSeconds = !!cf.showSeconds;
+          renderClockFormat();
+        }
+      } catch {}
+    } else if (eventType === "data_updated") {
+      try { await refreshBootstrap(); await loadMonth(state.viewYear, state.viewMonth); } catch {}
+    }
+  };
+
+  async function init() {
+    updateClock();
+    if (!document.hidden) startClockTimer();
+    renderSwatches();
+    bindEvents();
+    const now = new Date();
+    state.selectedDate = localDateStr(now);
+    try {
+      await refreshBootstrap();
+      await loadMonth(now.getFullYear(), now.getMonth() + 1);
+    } catch (e) { showToast(e.message, true); }
+  }
+
+  init();
+})();

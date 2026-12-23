@@ -1,0 +1,33 @@
+#include <winver.h>
+
+1 ICON "assets/app.ico"
+
+1 VERSIONINFO
+FILEVERSION     1,5,5,0
+PRODUCTVERSION  1,5,5,0
+FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
+FILEFLAGS       0
+FILEOS          VOS_NT_WINDOWS32
+FILETYPE        VFT_APP
+FILESUBTYPE     0
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "080404B0"
+    BEGIN
+      VALUE "CompanyName",      "silence\0"
+      VALUE "FileDescription",  "简单日历\0"
+      VALUE "FileVersion",      "1.5.5.0\0"
+      VALUE "InternalName",     "简单日历\0"
+      VALUE "LegalCopyright",   "Copyright © 2026 silence (silencew2018@gmail.com)\0"
+      VALUE "OriginalFilename", "简单日历.exe\0"
+      VALUE "ProductName",      "简单日历\0"
+      VALUE "ProductVersion",   "1.5.5.0\0"
+      VALUE "Comments",         "小而美的 Windows 任务栏日历 | silence / silencew2018@gmail.com\0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0804, 1200
+  END
+END
