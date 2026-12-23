@@ -8,6 +8,30 @@
 
 ---
 
+## 界面预览
+
+<table>
+  <tr>
+    <td align="center" valign="top">
+      <img src="docs/screenshots/main-light.jpg" alt="浅色主界面" width="260" />
+      <br />
+      <sub>浅色主界面</sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="docs/screenshots/main-dark.jpg" alt="暗色主界面" width="260" />
+      <br />
+      <sub>暗色主界面</sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="docs/screenshots/settings.png" alt="常规设置" width="260" />
+      <br />
+      <sub>常规设置</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## 核心功能
 
 ### 界面与个性化
