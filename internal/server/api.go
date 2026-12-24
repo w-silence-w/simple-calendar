@@ -19,7 +19,7 @@ import (
 	"jianli/internal/weather"
 )
 
-var AppVersion = "1.6.7"
+var AppVersion = "1.6.8"
 
 const RepoURL = "https://github.com/w-silence-w/simple-calendar"
 

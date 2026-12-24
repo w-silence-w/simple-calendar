@@ -90,7 +90,7 @@
     clockTimer: null,
     update: null,
     updatePollTimer: null,
-    version: "1.6.7",
+    version: "1.6.8",
     selectedColor: SWATCH_COLORS[0],
     pickerYear: new Date().getFullYear(),
     pickerMode: "month",
@@ -1092,11 +1092,11 @@
         return;
       }
 
-      setCardClass(card, "dash-card countdown-card cd-offwork" + styleCls);
+      setCardClass(card, "dash-card countdown-card cd-offwork cd-simple" + styleCls);
       setCdIcon(iconEl, "offwork");
       delete cdMainValue.dataset.lastHtml;
       cdMainValue.textContent = "已下班";
-      cdMainLabel.textContent = "自由时间";
+      cdMainLabel.textContent = "";
       progWrap.classList.add("hidden");
       if (chargeBg && chargeFill) {
         if (isCharge) {
@@ -1106,8 +1106,8 @@
           chargeBg.classList.add("hidden");
         }
       }
-      subEl.textContent = "今日工作已完成";
-      setCdBadge("放松", "tone-rest");
+      subEl.textContent = "";
+      setCdBadge("", "");
       return;
     }
 
@@ -1115,12 +1115,12 @@
     progWrap.classList.add("hidden");
     if (chargeBg) chargeBg.classList.add("hidden");
     delete cdMainValue.dataset.lastHtml;
-    setCardClass(card, "dash-card countdown-card cd-offwork" + styleCls);
+    setCardClass(card, "dash-card countdown-card cd-offwork cd-simple" + styleCls);
     setCdIcon(iconEl, "offwork");
     cdMainValue.textContent = "休息日";
-    cdMainLabel.textContent = wt.reason || "今日休息";
-    subEl.textContent = "今天无需上班";
-    setCdBadge(state.countdown && state.countdown.kind === "in_holiday" ? "休假中" : "休息", "tone-rest");
+    cdMainLabel.textContent = (wt.reason && wt.reason !== "今日休息" && wt.reason !== "休息日") ? wt.reason : "";
+    subEl.textContent = "";
+    setCdBadge("", "");
   }
 
   // --- Custom Frosted Time Picker ---
@@ -1959,6 +1959,20 @@
     } else {
       pzEl.classList.add("hidden");
     }
+    if (state.almanacOpen && !$("almanacPopover").classList.contains("hidden")) {
+      positionAlmanacPopover();
+    }
+  }
+
+  function positionAlmanacPopover() {
+    const pop = $("almanacPopover");
+    if (!pop || pop.classList.contains("hidden")) return;
+    const appRect = $("app").getBoundingClientRect();
+    const maxH = Math.max(300, Math.round(appRect.height - 24));
+    pop.style.maxHeight = `${maxH}px`;
+    const h = Math.min(pop.offsetHeight || maxH, maxH);
+    const topPx = Math.max(12, Math.round((appRect.height - h) / 2));
+    pop.style.top = `${topPx}px`;
   }
 
   function openAlmanacPopover() {
@@ -1974,17 +1988,10 @@
     closeDatePicker();
 
     const pop = $("almanacPopover");
-    const headerEl = document.querySelector(".top-header");
-    const headerRect = headerEl ? headerEl.getBoundingClientRect() : null;
-    const appRect = $("app").getBoundingClientRect();
-    const topPx = headerRect ? Math.max(12, Math.round(headerRect.bottom - appRect.top + 6)) : 62;
-    const maxH = Math.max(300, Math.round(appRect.height - topPx - 12));
-    pop.style.top = `${topPx}px`;
-    pop.style.maxHeight = `${maxH}px`;
-
     state.almanacOpen = true;
     renderAlmanacPopover();
     pop.classList.remove("hidden");
+    positionAlmanacPopover();
     syncPopoverBackdrop();
   }
 
@@ -2617,7 +2624,7 @@
     state.weather = data.weather || null;
     state.timeSync = data.timeSync || null;
     state.update = data.update || null;
-    state.version = data.version || "1.6.7";
+    state.version = data.version || "1.6.8";
     $("appVersion").textContent = `v${state.version}`;
     renderSettingsControls();
     renderSubscriptions();

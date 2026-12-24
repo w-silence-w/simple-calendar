@@ -441,6 +441,21 @@ html, body {
 }
 
 .cd-bottom { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; position: relative; z-index: 1; }
+.countdown-card.cd-simple {
+  justify-content: center;
+  align-items: center;
+}
+.countdown-card.cd-simple .cd-top {
+  justify-content: center;
+  gap: 6px;
+}
+.countdown-card.cd-simple .cd-value {
+  font-size: 17px;
+  letter-spacing: 0.4px;
+}
+.countdown-card.cd-simple .cd-bottom {
+  display: none;
+}
 .cd-sub { font-size: 10.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .cd-pill {
   font-size: 9.5px;
@@ -1104,8 +1119,8 @@ html, body {
 .almanac-popover {
   display: flex;
   flex-direction: column;
-  gap: 7.5px;
-  padding: 10px 12px 11px;
+  gap: 6px;
+  padding: 9px 11px 10px;
   overscroll-behavior: contain;
   background:
     radial-gradient(ellipse 90% 34% at 15% 0%, rgba(217, 119, 6, 0.12), transparent 72%),
@@ -1127,7 +1142,7 @@ html, body {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding-bottom: 7px;
+  padding-bottom: 6px;
   border-bottom: 1px solid var(--border-subtle);
   flex-shrink: 0;
 }
@@ -1254,7 +1269,7 @@ html, body {
   display: flex;
   align-items: flex-start;
   gap: 9px;
-  padding: 7px 10px;
+  padding: 6px 9px;
 }
 .alm-yiji-row:first-child { border-bottom: 1px dashed var(--border-subtle); }
 .alm-seal {
@@ -1295,28 +1310,28 @@ html, body {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 3px 9px;
+  gap: 2px 8px;
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.42;
   color: var(--text);
-  padding-top: 2px;
+  padding-top: 1px;
 }
 .alm-yiji-item { white-space: nowrap; }
 
 .alm-stat-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
+  gap: 5px;
   flex-shrink: 0;
 }
 .alm-stat-box {
-  padding: 6px 9px;
+  padding: 5.5px 9px;
   border-radius: 9px;
   background: var(--surface-card);
   border: 1px solid var(--surface-card-border);
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
 }
 .alm-stat-k { font-size: 10.5px; font-weight: 400; color: var(--text-2); }
@@ -1332,7 +1347,7 @@ html, body {
 [data-theme="dark"] .alm-stat-v.is-good { color: #fbbf24; }
 
 .alm-shichen-card {
-  padding: 7px 8px 8px;
+  padding: 6px 8px 6.5px;
   border-radius: 10px;
   background: var(--surface-card);
   border: 1px solid var(--surface-card-border);
@@ -1343,7 +1358,7 @@ html, body {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  margin-bottom: 6px;
+  margin-bottom: 4.5px;
   padding: 0 1px;
 }
 .alm-shichen-title { font-size: 10.5px; font-weight: 400; color: var(--text-2); }
@@ -1364,31 +1379,33 @@ html, body {
   align-items: center;
   justify-content: center;
   gap: 1px;
-  padding: 3.5px 2px;
+  padding: 3px 2px;
   border-radius: 7px;
   border: 1px solid var(--border-subtle);
   background: var(--bg-item);
   transition: border-color 110ms ease, background 110ms ease;
 }
 .alm-sc-cell.is-ji {
-  border-color: rgba(16, 185, 129, 0.22);
-  background: rgba(16, 185, 129, 0.06);
-}
-[data-theme="dark"] .alm-sc-cell.is-ji {
-  border-color: rgba(52, 211, 153, 0.22);
-  background: rgba(16, 185, 129, 0.09);
+  border-color: var(--accent-card-border);
+  background: var(--accent-soft);
 }
 .alm-sc-cell.is-current {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  box-shadow: 0 0 0 1px var(--accent-card-border);
+  border-color: transparent;
+  background: var(--accent-grad);
+  box-shadow: var(--accent-glow);
+}
+.alm-sc-cell.is-current .alm-sc-zhi,
+.alm-sc-cell.is-current .alm-sc-luck {
+  color: #fff;
+}
+.alm-sc-cell.is-current .alm-sc-range {
+  color: rgba(255, 255, 255, 0.84);
 }
 .alm-sc-top { display: inline-flex; align-items: baseline; gap: 2.5px; line-height: 1.15; }
 .alm-sc-zhi { font-size: 11.5px; font-weight: 600; color: var(--text); }
 .alm-sc-luck { font-size: 10px; font-weight: 400; }
-.alm-sc-luck.is-good { color: #047857; }
-[data-theme="dark"] .alm-sc-luck.is-good { color: #6ee7b7; }
-.alm-sc-luck.is-bad { color: #94a3b8; }
+.alm-sc-luck.is-good { color: var(--accent-text); }
+.alm-sc-luck.is-bad { color: var(--text-3); }
 .alm-sc-range {
   font-size: 9px;
   line-height: 1.1;
@@ -1400,7 +1417,7 @@ html, body {
   font-size: 11px;
   line-height: 1.45;
   color: var(--text-2);
-  padding: 6px 9px;
+  padding: 5px 9px;
   border-radius: 8px;
   background: var(--bg-item);
   border: 1px solid var(--border-subtle);
