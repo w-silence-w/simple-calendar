@@ -61,6 +61,7 @@ const (
 	WM_APP_RESTORE_FOCUS = WM_APP + 10
 	WM_APP_SUSPEND_WV    = WM_APP + 11
 	WM_APP_HIDE_OUTSIDE  = WM_APP + 12
+	WM_APP_DRAWER_STATE  = WM_APP + 13
 
 	WA_INACTIVE = 0
 
@@ -114,6 +115,7 @@ const (
 
 	IDI_APPLICATION = 32512
 	IDC_ARROW       = 32512
+	IMAGE_ICON      = 1
 	LR_DEFAULTCOLOR = 0x00000000
 	SM_CXSMICON     = 49
 )
@@ -244,6 +246,7 @@ var (
 	procRegisterWindowMessageW        = user32.NewProc("RegisterWindowMessageW")
 	procLoadCursorW                   = user32.NewProc("LoadCursorW")
 	procLoadIconW                     = user32.NewProc("LoadIconW")
+	procLoadImageW                    = user32.NewProc("LoadImageW")
 	procDestroyIcon                   = user32.NewProc("DestroyIcon")
 	procCreateIconFromResourceEx      = user32.NewProc("CreateIconFromResourceEx")
 	procCreatePopupMenu               = user32.NewProc("CreatePopupMenu")

@@ -23,6 +23,8 @@
       showSeconds: true,
       showCountdown: true,
       weatherEnabled: true,
+      dashOrder: "weather_first",
+      workCardStyle: "classic",
       weatherProvince: "",
       weatherCity: "",
       weatherCounty: "",
@@ -66,21 +68,21 @@
     systemTheme: { isDark: true, accent: "#2f64e8" },
     clockFormat: { preset: "default", shortDate: "", origShortDate: "", preview: "", showSeconds: false, secondsLiveSupported: false },
     appliedTaskbarSeconds: null,
-    workConfigExpanded: false,
     customAccentOpen: false,
+    drawerTab: "settings",
     customAccentHex: "#e11d48",
     customAccentSaveTimer: null,
     clockTimer: null,
     update: null,
     updatePollTimer: null,
-    version: "1.6.5",
+    version: "1.6.6",
     selectedColor: SWATCH_COLORS[0],
     pickerYear: new Date().getFullYear(),
     pickerMode: "month",
     pickerDecadeStart: Math.floor(new Date().getFullYear() / 10) * 10,
     expandedEventIds: new Set(),
     drawerOpen: false,
-    collapsedBeforeDrawer: false,
+    drawerAnimSeq: 0,
     toastTimer: null,
     wheelLock: false,
   };
@@ -260,6 +262,8 @@
     root.setProperty("--ambient-tint", hslToRgba(hsl.h, sat, 58, isLight ? 0.065 : 0.11));
     root.setProperty("--accent-card-glow", hslToRgba(hsl.h, sat, isLight ? 58 : 62, isLight ? 0.13 : 0.18));
     root.setProperty("--accent-card-border", hslToRgba(hsl.h, sat, isLight ? mainL : 65, isLight ? 0.19 : 0.24));
+    root.setProperty("--accent-charge-from", hslToRgba(hsl.h, sat, isLight ? mainL : 62, isLight ? 0.14 : 0.22));
+    root.setProperty("--accent-charge-to", hslToRgba(hsl.h, sat, isLight ? mainL : 62, isLight ? 0.28 : 0.40));
 
     const sysBtn = document.querySelector('#accentPicker .accent-swatch[data-accent="system"]');
     if (sysBtn) sysBtn.style.setProperty("--sw", sysHex);
@@ -315,14 +319,8 @@
     state.customAccentHex = norm;
     const { r, g, b } = hexToRgb(norm);
     const hsl = rgbToHsl(r, g, b);
-    const panel = $("customAccentPanel");
-    if (panel) panel.style.setProperty("--cap-h", String(hsl.h));
     if ($("capPreview")) $("capPreview").style.background = norm;
-    if ($("capHexInput") && document.activeElement !== $("capHexInput")) {
-      $("capHexInput").value = norm;
-    }
     if ($("capHueSlider")) $("capHueSlider").value = String(hsl.h);
-    if ($("capSatSlider")) $("capSatSlider").value = String(Math.min(92, Math.max(20, hsl.s)));
     renderCustomAccentChips();
   }
 
@@ -402,22 +400,55 @@
     $("pinBtn").title = state.settings.pinned ? "取消钉住" : "钉住窗口";
   }
 
+  function parseHMToMinutes(hm, fallback) {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(String(hm || "").trim());
+    if (!m) return fallback;
+    return Number(m[1]) * 60 + Number(m[2]);
+  }
+
+  function isNightNow(w) {
+    const now = new Date();
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    const riseMin = parseHMToMinutes(w && w.sunrise, 6 * 60);
+    const setMin = parseHMToMinutes(w && w.sunset, 18 * 60 + 30);
+    if (riseMin >= setMin) return false;
+    return nowMin < riseMin || nowMin >= setMin;
+  }
+
+  function resolveLiveWeatherIcon(w) {
+    const icon = (w && w.icon) || "partly";
+    if (!isNightNow(w)) return icon;
+    if (icon === "sun") return "moon";
+    if (icon === "partly") return "partly-night";
+    return icon;
+  }
+
   function weatherIconSVG(icon, size = 14) {
     switch (icon) {
       case "sun":
-        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="#f59e0b" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.5" fill="rgba(245,158,11,0.28)"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4"/></svg>`;
+        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke-linecap="round"><circle cx="12" cy="12" r="4.8" fill="rgba(251,191,36,0.34)" stroke="#f59e0b" stroke-width="1.8"/><path d="M12 2.2v2.1M12 19.7v2.1M4.4 4.4l1.5 1.5M18.1 18.1l1.5 1.5M2.2 12h2.1M19.7 12h2.1M4.4 19.6l1.5-1.5M18.1 5.9l1.5-1.5" stroke="#f59e0b" stroke-width="1.9"/></svg>`;
+      case "moon":
+        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M20.2 14.3A8.3 8.3 0 0 1 9.7 3.8a8.4 8.4 0 1 0 10.5 10.5Z" fill="rgba(253,224,71,0.22)" stroke="var(--weather-moon)" stroke-width="1.8"/><path d="M17.5 4.2v2.6M16.2 5.5h2.6" stroke="var(--weather-moon)" stroke-width="1.5"/><circle cx="20.2" cy="9.1" r=".8" fill="var(--weather-moon)"/></svg>`;
       case "partly":
-        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9.5" cy="9.5" r="3.5" stroke="#f59e0b" fill="rgba(245,158,11,0.24)"/><path d="M8.5 18.5h9a3.5 3.5 0 0 0 .4-6.98 4.8 4.8 0 0 0-9.1-1.1A3.2 3.2 0 0 0 8.5 18.5Z" stroke="currentColor" fill="var(--bg-elevated)"/></svg>`;
+        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9.2" cy="9.2" r="3.6" fill="rgba(251,191,36,0.32)" stroke="#f59e0b"/><path d="M9.2 3.2v1.2M3.2 9.2h1.2M5 5l.9.9M13.4 5l-.9.9" stroke="#f59e0b" stroke-width="1.5"/><path d="M8.5 18.5h9a3.5 3.5 0 0 0 .4-6.98 4.8 4.8 0 0 0-9.1-1.1A3.2 3.2 0 0 0 8.5 18.5Z" fill="var(--bg-elevated)" stroke="var(--weather-cloud)"/></svg>`;
+      case "partly-night":
+        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15.8 4.8a4.2 4.2 0 0 0-5.4 5.4 4.3 4.3 0 0 0 5.4-5.4Z" fill="rgba(253,224,71,0.24)" stroke="var(--weather-moon)"/><circle cx="19.3" cy="6.4" r=".8" fill="var(--weather-moon)"/><path d="M7.5 18.6h9.2a3.4 3.4 0 0 0 .35-6.78 4.65 4.65 0 0 0-8.85-1.08 3.1 3.1 0 0 0-.7 7.86Z" fill="var(--bg-elevated)" stroke="var(--weather-cloud)"/></svg>`;
       case "rain":
-        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 15h10a3.5 3.5 0 0 0 .5-6.96 4.8 4.8 0 0 0-9.1-1.2A3.2 3.2 0 0 0 7 15Z" stroke="#0284c7"/><path d="M8.5 18l-1 2.5M12.5 18l-1 2.5M16.5 18l-1 2.5" stroke="#38bdf8"/></svg>`;
+        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 14.5h10a3.5 3.5 0 0 0 .5-6.96 4.8 4.8 0 0 0-9.1-1.2A3.2 3.2 0 0 0 7 14.5Z" fill="var(--weather-cloud-fill)" stroke="var(--weather-rain)"/><path d="M8.6 17.5 7.5 20M12.6 17.5 11.5 20M16.6 17.5 15.5 20" stroke="#38bdf8" stroke-width="1.9"/></svg>`;
+      case "heavy-rain":
+        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 13.8h10a3.5 3.5 0 0 0 .5-6.96 4.8 4.8 0 0 0-9.1-1.2A3.2 3.2 0 0 0 7 13.8Z" fill="rgba(56,189,248,0.22)" stroke="var(--weather-rain)"/><path d="M7.6 16.5 6.2 20.4M11.2 16.5 9.8 20.4M14.8 16.5 13.4 20.4M18.2 16.5 16.8 20.4" stroke="#0ea5e9" stroke-width="1.9"/></svg>`;
+      case "sleet":
+        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 14.2h10a3.5 3.5 0 0 0 .5-6.96 4.8 4.8 0 0 0-9.1-1.2A3.2 3.2 0 0 0 7 14.2Z" fill="var(--weather-cloud-fill)" stroke="var(--weather-snow)"/><path d="M9.2 17.2 8 20.3M15.4 17.2 14.2 20.3" stroke="#38bdf8" stroke-width="1.8"/><circle cx="12" cy="18.8" r="1.2" fill="#a5b4fc"/><circle cx="17.8" cy="18.2" r="1.05" fill="#818cf8"/></svg>`;
       case "snow":
-        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 15h10a3.5 3.5 0 0 0 .5-6.96 4.8 4.8 0 0 0-9.1-1.2A3.2 3.2 0 0 0 7 15Z" stroke="#6366f1"/><circle cx="9" cy="19" r="1" fill="#818cf8"/><circle cx="13" cy="20" r="1" fill="#818cf8"/><circle cx="16.5" cy="18.5" r="1" fill="#818cf8"/></svg>`;
+        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 14.3h10a3.5 3.5 0 0 0 .5-6.96 4.8 4.8 0 0 0-9.1-1.2A3.2 3.2 0 0 0 7 14.3Z" fill="rgba(165,180,252,0.18)" stroke="var(--weather-snow)"/><circle cx="8.6" cy="18.2" r="1.15" fill="#818cf8"/><circle cx="12.5" cy="20.1" r="1.25" fill="#a5b4fc"/><circle cx="16.2" cy="17.9" r="1.15" fill="#818cf8"/></svg>`;
       case "thunder":
-        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 14h10a3.5 3.5 0 0 0 .5-6.96 4.8 4.8 0 0 0-9.1-1.2A3.2 3.2 0 0 0 7 14Z" stroke="#7c3aed"/><path d="M12.5 14l-2 4h3l-1.5 3.5" stroke="#f59e0b"/></svg>`;
+        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 13.8h10a3.5 3.5 0 0 0 .5-6.96 4.8 4.8 0 0 0-9.1-1.2A3.2 3.2 0 0 0 7 13.8Z" fill="rgba(167,139,250,0.20)" stroke="var(--weather-thunder)"/><path d="m12.8 13.4-2.4 4.1h3.2l-1.9 3.9" stroke="#f59e0b" stroke-width="1.95"/></svg>`;
+      case "dust":
+        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke-linecap="round"><path d="M3.5 9.5h11.5a2.2 2.2 0 1 0-2-3.2M3.5 14h14.8a2 2 0 1 1-1.8 2.9" stroke="var(--weather-dust)" stroke-width="1.8"/><circle cx="7.5" cy="18.6" r="1.1" fill="var(--weather-dust)"/><circle cx="11.6" cy="18.8" r=".95" fill="var(--weather-dust)"/><circle cx="19" cy="9.5" r="1" fill="var(--weather-dust)"/></svg>`;
       case "fog":
-        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M5 10h14M3 14h18M6 18h12"/></svg>`;
+        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke-linecap="round"><path d="M6.8 12.6h10.4a3 3 0 0 0 .4-5.96 4.2 4.2 0 0 0-8-1.05A2.75 2.75 0 0 0 6.8 12.6Z" fill="var(--weather-cloud-fill)" stroke="var(--weather-cloud)" stroke-width="1.65"/><path d="M4.5 16h15M6.5 19.3h11" stroke="var(--weather-cloud)" stroke-width="1.8" opacity=".82"/></svg>`;
       default:
-        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="#64748b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 18h11a4 4 0 0 0 .4-7.98 5.4 5.4 0 0 0-10.3-1.35A3.6 3.6 0 0 0 6.5 18Z"/></svg>`;
+        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="var(--weather-cloud)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 18h11a4 4 0 0 0 .4-7.98 5.4 5.4 0 0 0-10.3-1.35A3.6 3.6 0 0 0 6.5 18Z" fill="var(--weather-cloud-fill)"/></svg>`;
     }
   }
 
@@ -434,6 +465,7 @@
     const row = $("dashRow");
     row.classList.toggle("hidden", !showWeather && !showWork);
     row.classList.toggle("single", (showWeather && !showWork) || (!showWeather && showWork));
+    row.classList.toggle("swap-order", state.settings.dashOrder === "work_first");
   }
 
   function alertIconSVG(size = 11) {
@@ -487,6 +519,13 @@
     el.classList.toggle("is-stale", stale);
   }
 
+  function formatHeroTempHTML(val) {
+    if (val === null || val === undefined || !Number.isFinite(Number(val))) {
+      return `--<span class="temp-unit">°C</span>`;
+    }
+    return `${Math.round(Number(val))}<span class="temp-unit">°C</span>`;
+  }
+
   function renderWeather() {
     const enabled = state.settings.weatherEnabled !== false;
     const w = state.weather;
@@ -496,19 +535,19 @@
       return;
     }
 
-    const iconKey = (w && w.icon) || "partly";
+    const liveIconKey = w ? resolveLiveWeatherIcon(w) : "partly";
     const isHot = !!(w && w.temp >= 35);
     const alerts = (w && Array.isArray(w.alerts)) ? w.alerts : [];
     const topAlert = alerts.length > 0 ? alerts[0] : null;
     const alertCls = topAlert ? ` w-alert-${topAlert.level}` : "";
-    card.className = `dash-card weather-card w-${iconKey}${isHot ? " w-hot" : ""}${alertCls}`;
+    card.className = `dash-card weather-card w-${liveIconKey}${isHot ? " w-hot" : ""}${alertCls}`;
 
     const pillAlertEl = $("weatherPillAlert");
     const pillAlertFullEl = $("weatherPillAlertFull");
 
     if (!w) {
       $("weatherPillIcon").innerHTML = weatherIconSVG("partly", 24);
-      $("weatherPillTemp").textContent = "--°";
+      $("weatherPillTemp").innerHTML = formatHeroTempHTML(null);
       $("weatherPillText").textContent = "";
       $("weatherPillCity").textContent = "加载天气...";
       $("weatherPillRange").textContent = "";
@@ -524,14 +563,14 @@
       return;
     }
 
-    $("weatherPillIcon").innerHTML = weatherIconSVG(w.icon, 24);
-    $("weatherPillTemp").textContent = `${Math.round(w.temp)}°`;
+    $("weatherPillIcon").innerHTML = weatherIconSVG(liveIconKey, 24);
+    $("weatherPillTemp").innerHTML = formatHeroTempHTML(w.temp);
     $("weatherPillText").textContent = w.text || "";
 
     const todayStr = localDateStr();
     const todayForecast = (w.daily || []).find((x) => x.date === todayStr) || (w.daily || [])[0];
     $("weatherPillCity").textContent = w.city || "";
-    $("weatherPillRange").textContent = todayForecast ? `${Math.round(todayForecast.tempMin)}° - ${Math.round(todayForecast.tempMax)}°` : "";
+    $("weatherPillRange").textContent = todayForecast ? `${Math.round(todayForecast.tempMin)} - ${Math.round(todayForecast.tempMax)}°C` : "";
 
     const aqiEl = $("weatherPillAqi");
     const aqiFullEl = $("weatherPillAqiFull");
@@ -566,7 +605,7 @@
       if (pillAlertFullEl) pillAlertFullEl.className = "alert-badge hidden";
     }
 
-    $("weatherPillFeels").textContent = Number.isFinite(w.feelsLike) ? `体感 ${Math.round(w.feelsLike)}°` : "";
+    $("weatherPillFeels").textContent = Number.isFinite(w.feelsLike) ? `体感 ${Math.round(w.feelsLike)}°C` : "";
     const cardStats = [`湿度 ${w.humidity}%`];
     if (w.windDir && w.windPower) cardStats.push(`${w.windDir} ${w.windPower}级`);
     else if (w.windSpeed) cardStats.push(`风速 ${Math.round(w.windSpeed)} km/h`);
@@ -575,7 +614,7 @@
     // Popover details
     const wpEl = $("weatherPopover");
     const isWpHidden = wpEl.classList.contains("hidden");
-    wpEl.className = `popover weather-popover w-${iconKey}${isHot ? " w-hot" : ""}${alertCls}${isWpHidden ? " hidden" : ""}`;
+    wpEl.className = `popover weather-popover w-${liveIconKey}${isHot ? " w-hot" : ""}${alertCls}${isWpHidden ? " hidden" : ""}`;
 
     const alertsBox = $("wpAlerts");
     if (alertsBox) {
@@ -610,17 +649,17 @@
       }
     }
 
-    $("wpIcon").innerHTML = weatherIconSVG(w.icon, 26);
-    $("wpTemp").textContent = `${Math.round(w.temp)}°`;
+    $("wpIcon").innerHTML = weatherIconSVG(liveIconKey, 26);
+    $("wpTemp").innerHTML = formatHeroTempHTML(w.temp);
     $("wpCity").textContent = w.province && w.province !== w.city ? `${w.province} · ${w.city}` : w.city;
     $("wpDesc").textContent = Number.isFinite(w.feelsLike)
-      ? `${w.text} · 体感 ${Math.round(w.feelsLike)}°`
+      ? `${w.text} · 体感 ${Math.round(w.feelsLike)}°C`
       : w.text;
 
     const wpAqi = $("wpAqiBadge");
     if (w.aqi > 0 && w.aqiLevel > 0) {
       wpAqi.className = `aqi-badge aqi-${w.aqiLevel}`;
-      wpAqi.textContent = `${w.aqiName} · AQI ${w.aqi}`;
+      wpAqi.textContent = `${w.aqiName} ${w.aqi}`;
     } else {
       wpAqi.className = "aqi-badge hidden";
     }
@@ -636,7 +675,7 @@
       : {
           icon: `<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0Z"/></svg>`,
           label: "今日温差",
-          val: todayForecast ? `${Math.round(todayForecast.tempMin)}° - ${Math.round(todayForecast.tempMax)}°` : "--",
+          val: todayForecast ? `${Math.round(todayForecast.tempMin)} - ${Math.round(todayForecast.tempMax)}°C` : "--",
         };
     $("wpStats").innerHTML = `
       <div class="wp-stat-tile">
@@ -713,7 +752,7 @@
       el.innerHTML = `
         <span class="wp-day-name">${label}</span>
         <span>${weatherIconSVG(item.icon, 20)}</span>
-        <span class="wp-day-temp"><span class="wp-day-min">${lo}°</span><span class="wp-day-sep"> - </span>${hi}°</span>
+        <span class="wp-day-temp"><span class="wp-day-min">${lo}</span><span class="wp-day-sep"> - </span>${hi}°C</span>
         <div class="wp-temp-bar" aria-hidden="true"><div class="wp-temp-fill" style="left:${clampedLeft.toFixed(1)}%;width:${barWidth.toFixed(1)}%"></div></div>
         ${aqiTiny}
       `;
@@ -937,6 +976,19 @@
     }
   }
 
+  function formatChineseHMSHTML(remSec) {
+    const h = Math.floor(remSec / 3600);
+    const m = Math.floor((remSec % 3600) / 60);
+    const s = remSec % 60;
+    if (h > 0) {
+      return `${h}<span class="cd-u">时</span>${String(m).padStart(2, "0")}<span class="cd-u">分</span>${String(s).padStart(2, "0")}<span class="cd-u">秒</span>`;
+    }
+    if (m > 0) {
+      return `${m}<span class="cd-u">分</span>${String(s).padStart(2, "0")}<span class="cd-u">秒</span>`;
+    }
+    return `${s}<span class="cd-u">秒</span>`;
+  }
+
   function renderCountdownCard(now = new Date(), fromTick = false) {
     if (!fromTick) {
       renderToolbarCountdown();
@@ -951,13 +1003,22 @@
     const subEl = $("cdSubText");
     const progWrap = $("workProgressWrap");
     const progBar = $("workProgressBar");
+    const chargeBg = $("workChargeBg");
+    const chargeFill = $("workChargeFill");
+    const isCharge = state.settings.workCardStyle === "charge";
+    const styleCls = isCharge ? " style-charge" : "";
 
-    if (state.drawerOpen) {
-      $("wkHeroDesc").textContent = formatWorkSummary(state.settings);
+    if (state.drawerOpen || !$("workPopover").classList.contains("hidden")) {
+      const summary = formatWorkSummary(state.settings);
+      $("wkHeroDesc").textContent = summary;
+      const wpkSub = $("wpkSub");
+      if (wpkSub) wpkSub.textContent = summary;
     }
 
     if (!wt || !wt.enabled) {
       progWrap.classList.add("hidden");
+      if (chargeBg) chargeBg.classList.add("hidden");
+      delete cdMainValue.dataset.lastHtml;
       return;
     }
 
@@ -972,13 +1033,15 @@
 
       if (nowSec < startSec) {
         // Never show "距上班" before work hours
-        setCardClass(card, todayMakeup ? "dash-card countdown-card cd-makeup" : "dash-card countdown-card cd-working");
+        setCardClass(card, (todayMakeup ? "dash-card countdown-card cd-makeup" : "dash-card countdown-card cd-working") + styleCls);
         setCdIcon(iconEl, "work");
+        delete cdMainValue.dataset.lastHtml;
         cdMainValue.textContent = ws;
         cdMainLabel.textContent = "开始工作";
         subEl.textContent = `${we} 下班`;
         setCdBadge(todayMakeup ? "调休" : "工作日", todayMakeup ? "tone-warn" : "tone-work");
         progWrap.classList.add("hidden");
+        if (chargeBg) chargeBg.classList.add("hidden");
         return;
       }
 
@@ -986,9 +1049,21 @@
         const remSec = endSec - nowSec;
         const isSoon = remSec <= 1800;
         const pct = Math.min(100, Math.max(0, ((nowSec - startSec) / (endSec - startSec)) * 100));
-        setCardClass(card, isSoon ? "dash-card countdown-card cd-soon" : (todayMakeup ? "dash-card countdown-card cd-makeup" : "dash-card countdown-card cd-working"));
+        setCardClass(card, (isSoon ? "dash-card countdown-card cd-soon" : (todayMakeup ? "dash-card countdown-card cd-makeup" : "dash-card countdown-card cd-working")) + styleCls);
         setCdIcon(iconEl, isSoon ? "offwork" : "work");
-        cdMainValue.textContent = formatHMS(remSec);
+        if (isCharge) {
+          const html = formatChineseHMSHTML(remSec);
+          if (cdMainValue.dataset.lastHtml !== html) {
+            cdMainValue.dataset.lastHtml = html;
+            cdMainValue.innerHTML = html;
+          }
+          if (chargeFill) chargeFill.style.width = `${pct.toFixed(1)}%`;
+          if (chargeBg) chargeBg.classList.remove("hidden");
+        } else {
+          delete cdMainValue.dataset.lastHtml;
+          cdMainValue.textContent = formatHMS(remSec);
+          if (chargeBg) chargeBg.classList.add("hidden");
+        }
         cdMainLabel.textContent = "后下班";
         progBar.style.width = `${pct.toFixed(1)}%`;
         progWrap.classList.remove("hidden");
@@ -1002,11 +1077,20 @@
         return;
       }
 
-      setCardClass(card, "dash-card countdown-card cd-offwork");
+      setCardClass(card, "dash-card countdown-card cd-offwork" + styleCls);
       setCdIcon(iconEl, "offwork");
+      delete cdMainValue.dataset.lastHtml;
       cdMainValue.textContent = "已下班";
       cdMainLabel.textContent = "自由时间";
       progWrap.classList.add("hidden");
+      if (chargeBg && chargeFill) {
+        if (isCharge) {
+          chargeFill.style.width = "100%";
+          chargeBg.classList.remove("hidden");
+        } else {
+          chargeBg.classList.add("hidden");
+        }
+      }
       subEl.textContent = "今日工作已完成";
       setCdBadge("放松", "tone-rest");
       return;
@@ -1014,7 +1098,9 @@
 
     // Rest day or statutory holiday
     progWrap.classList.add("hidden");
-    setCardClass(card, "dash-card countdown-card cd-offwork");
+    if (chargeBg) chargeBg.classList.add("hidden");
+    delete cdMainValue.dataset.lastHtml;
+    setCardClass(card, "dash-card countdown-card cd-offwork" + styleCls);
     setCdIcon(iconEl, "offwork");
     cdMainValue.textContent = "休息日";
     cdMainLabel.textContent = wt.reason || "今日休息";
@@ -1195,8 +1281,8 @@
     }
     const modeMap = { double: "双休", single: "单休", alt: "大小周", custom: "自定义" };
     const modeLbl = modeMap[s.workRestMode || "double"] || "双休";
-    const holLbl = s.workRespectHolidays !== false ? " · 联动节假日" : "";
-    return `${s.workStart || "09:00"}–${s.workEnd || "18:00"} · ${modeLbl}${holLbl}`;
+    const styleLbl = s.workCardStyle === "charge" ? " · 充能" : "";
+    return `${s.workStart || "09:00"}–${s.workEnd || "18:00"} · ${modeLbl}${styleLbl}`;
   }
 
   function needsExplorerRestartForSeconds(cf = state.clockFormat) {
@@ -1225,18 +1311,21 @@
   function renderWorkSettings() {
     const s = state.settings;
     const enabled = s.workEnabled !== false;
-    if (!enabled) {
-      state.workConfigExpanded = false;
-      closeTimePicker();
-    }
-    const showBody = enabled && state.workConfigExpanded;
-    $("wkHeroDesc").textContent = formatWorkSummary(s);
+    const summary = formatWorkSummary(s);
+    $("wkHeroDesc").textContent = summary;
+    const wpkSub = $("wpkSub");
+    if (wpkSub) wpkSub.textContent = summary;
     $("wkEnabled").checked = enabled;
     $("wkSummaryRow").classList.toggle("is-disabled", !enabled);
-    $("wkExpandBtn").classList.toggle("hidden", !enabled);
-    $("wkExpandBtn").classList.toggle("expanded", showBody);
-    $("wkExpandBtn").setAttribute("aria-expanded", String(showBody));
-    $("wkConfigBody").classList.toggle("hidden", !showBody);
+    const openBtn = $("wkOpenBtn");
+    if (openBtn) openBtn.classList.toggle("hidden", !enabled);
+    const cardStyle = s.workCardStyle === "charge" ? "charge" : "classic";
+    document.querySelectorAll("#wpkStyleSeg .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.style === cardStyle);
+    });
+    if (!enabled) {
+      closeWorkPopover();
+    }
     $("wkStartText").textContent = s.workStart || "09:00";
     $("wkEndText").textContent = s.workEnd || "18:00";
     $("wkRespectHol").checked = s.workRespectHolidays !== false;
@@ -1711,7 +1800,7 @@
     if (state.settings.weatherEnabled !== false && state.weather && Array.isArray(state.weather.daily)) {
       const fc = state.weather.daily.find((item) => item && item.date === d.date);
       if (fc) {
-        const tempTxt = `${Math.round(fc.tempMin)}°–${Math.round(fc.tempMax)}°`;
+        const tempTxt = `${Math.round(fc.tempMin)}–${Math.round(fc.tempMax)}°C`;
         addTag("is-weather", `${fc.text || ""} ${tempTxt}`.trim(), weatherIconSVG(fc.icon, 13));
       }
     }
@@ -1743,27 +1832,68 @@
   function syncPopoverBackdrop() {
     const anyOpen = !$("weatherPopover").classList.contains("hidden")
       || !$("countdownPopover").classList.contains("hidden")
+      || !$("workPopover").classList.contains("hidden")
       || !$("dayDetailPopover").classList.contains("hidden");
     $("popoverBackdrop").classList.toggle("hidden", !anyOpen);
   }
 
-  function closeAllPopovers() {
+  function closeWorkPopover() {
+    closeTimePicker();
+    $("workPopover").classList.add("hidden");
+    $("workPopover").classList.remove("above-drawer");
+    $("popoverBackdrop").classList.remove("above-drawer");
+    syncPopoverBackdrop();
+  }
+
+  function openWorkPopover(fromDrawer = false) {
     closeTodoTimePicker();
+    closeYMPopover();
+    closeDayContextMenu();
     closeDayDetailPopover();
     setWeatherCityPickerOpen(false);
     closeDatePicker();
     $("weatherPopover").classList.add("hidden");
     $("countdownPopover").classList.add("hidden");
+
+    renderWorkSettings();
+    const pop = $("workPopover");
+    const appRect = $("app").getBoundingClientRect();
+    let topPx = 68;
+    if (!fromDrawer) {
+      const cardRect = $("countdownCard").getBoundingClientRect();
+      topPx = Math.round(cardRect.bottom - appRect.top + 6);
+    }
+    pop.classList.toggle("above-drawer", !!fromDrawer);
+    $("popoverBackdrop").classList.toggle("above-drawer", !!fromDrawer);
+    pop.style.top = `${topPx}px`;
+    pop.style.maxHeight = `${Math.max(260, Math.round(appRect.height - topPx - (fromDrawer ? 16 : 14)))}px`;
+    pop.classList.remove("hidden");
+    syncPopoverBackdrop();
+  }
+
+  function closeAllPopovers() {
+    closeTodoTimePicker();
+    closeTimePicker();
+    closeDayDetailPopover();
+    setWeatherCityPickerOpen(false);
+    closeDatePicker();
+    $("weatherPopover").classList.add("hidden");
+    $("countdownPopover").classList.add("hidden");
+    $("workPopover").classList.add("hidden");
+    $("workPopover").classList.remove("above-drawer");
+    $("popoverBackdrop").classList.remove("above-drawer");
     syncPopoverBackdrop();
   }
 
   function openDayDetailPopover() {
     closeTodoTimePicker();
+    closeTimePicker();
     closeYMPopover();
     closeDayContextMenu();
     setWeatherCityPickerOpen(false);
     $("weatherPopover").classList.add("hidden");
     $("countdownPopover").classList.add("hidden");
+    $("workPopover").classList.add("hidden");
     closeDatePicker();
 
     const dd = $("dayDetailPopover");
@@ -1944,6 +2074,12 @@
     $("optShowSeconds").checked = s.showSeconds !== false;
     $("optShowCountdown").checked = s.showCountdown !== false;
     $("optWeatherEnabled").checked = s.weatherEnabled !== false;
+    const dashOrder = s.dashOrder === "work_first" ? "work_first" : "weather_first";
+    const orderBtn = $("dashOrderBtn");
+    if (orderBtn) {
+      orderBtn.textContent = dashOrder === "work_first" ? "下班在左 ⇄" : "天气在左 ⇄";
+      orderBtn.classList.toggle("hidden", !(s.weatherEnabled !== false && s.workEnabled !== false));
+    }
     $("optTakeover").checked = !!s.takeoverTaskbarClock;
     $("optHotkey").checked = !!s.enableHotkey;
     $("optAutostart").checked = !!s.autostart;
@@ -1985,6 +2121,17 @@
     const list = $("subsList");
     const subs = state.subscriptions || [];
     $("subCount").textContent = subs.length;
+    const entryDesc = $("subsEntryDesc");
+    if (entryDesc) {
+      if (subs.length === 0) {
+        entryDesc.textContent = "";
+        entryDesc.classList.add("hidden");
+      } else {
+        const totalEv = subs.reduce((acc, x) => acc + (x.eventCount || 0), 0);
+        entryDesc.textContent = `已订阅 ${subs.length} 个 · ${totalEv} 条日程`;
+        entryDesc.classList.remove("hidden");
+      }
+    }
     list.innerHTML = "";
     if (subs.length === 0) {
       list.innerHTML = `<div class="empty-hint">暂无订阅，可粘贴世界杯 / NBA / F1 等 .ics 链接</div>`;
@@ -2060,31 +2207,81 @@
     }
   }
 
-  function openDrawer(tab = "settings") {
-    state.drawerOpen = true;
-    $("drawer").classList.add("open");
-    $("drawer").setAttribute("aria-hidden", "false");
-    switchDrawerTab(tab);
+  function prefersReducedMotion() {
+    return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   }
 
-  function closeDrawer(instant = false) {
+  async function openDrawer(tab = "settings") {
+    const seq = ++state.drawerAnimSeq;
+    state.drawerOpen = true;
+    switchDrawerTab(tab, false);
+    const app = $("app");
+    const dr = $("drawer");
+    app.classList.add("drawer-active");
+    if (!state.settings.agendaExpanded) {
+      await api("/api/window/drawer", { method: "POST", body: JSON.stringify({ open: true }) }).catch(() => {});
+    }
+    if (seq !== state.drawerAnimSeq || !state.drawerOpen) return;
+    requestAnimationFrame(() => {
+      if (seq !== state.drawerAnimSeq || !state.drawerOpen) return;
+      requestAnimationFrame(() => {
+        if (seq !== state.drawerAnimSeq || !state.drawerOpen) return;
+        dr.classList.add("open");
+        dr.setAttribute("aria-hidden", "false");
+      });
+    });
+  }
+
+  async function closeDrawer(instant = false) {
+    const seq = ++state.drawerAnimSeq;
     closeTimePicker();
     closeCustomAccentPanel();
-    state.workConfigExpanded = false;
     state.drawerOpen = false;
+    const app = $("app");
     const dr = $("drawer");
-    if (instant) dr.classList.add("no-anim");
-    dr.classList.remove("open");
-    dr.setAttribute("aria-hidden", "true");
-    $("tabSettings").scrollTop = 0;
     if (instant) {
+      dr.classList.add("no-anim");
+      app.classList.add("no-drawer-anim");
+      dr.classList.remove("open");
+      dr.setAttribute("aria-hidden", "true");
+      app.classList.remove("drawer-active");
+      $("tabSettings").scrollTop = 0;
       void dr.offsetWidth;
       dr.classList.remove("no-anim");
+      app.classList.remove("no-drawer-anim");
+      if (!document.hidden) {
+        api("/api/window/drawer", { method: "POST", body: JSON.stringify({ open: false }) }).catch(() => {});
+      }
+      return;
     }
-    if (state.collapsedBeforeDrawer) {
-      state.collapsedBeforeDrawer = false;
-      setAgendaExpanded(false, false);
+
+    const needsShrink = !state.settings.agendaExpanded;
+    dr.classList.remove("open");
+    dr.setAttribute("aria-hidden", "true");
+
+    if (!needsShrink) {
+      app.classList.remove("drawer-active");
+      api("/api/window/drawer", { method: "POST", body: JSON.stringify({ open: false }) }).catch(() => {});
+      setTimeout(() => {
+        if (seq === state.drawerAnimSeq && !state.drawerOpen) {
+          $("tabSettings").scrollTop = 0;
+        }
+      }, 180);
+      return;
     }
+
+    const waitMs = prefersReducedMotion() ? 0 : 155;
+    if (waitMs > 0) {
+      await new Promise((r) => setTimeout(r, waitMs));
+      if (seq !== state.drawerAnimSeq || state.drawerOpen) return;
+    }
+    $("tabSettings").scrollTop = 0;
+    await api("/api/window/drawer", { method: "POST", body: JSON.stringify({ open: false }) }).catch(() => {});
+    if (seq !== state.drawerAnimSeq || state.drawerOpen) return;
+    requestAnimationFrame(() => {
+      if (seq !== state.drawerAnimSeq || state.drawerOpen) return;
+      app.classList.remove("drawer-active");
+    });
   }
 
   function setWeatherCityPickerOpen(open) {
@@ -2129,12 +2326,25 @@
     }
   }
 
-  function switchDrawerTab(tab) {
-    document.querySelectorAll("#drawerTabs .seg-btn").forEach((b) => {
-      b.classList.toggle("active", b.dataset.tab === tab);
-    });
-    $("tabSettings").classList.toggle("hidden", tab !== "settings");
-    $("tabSubs").classList.toggle("hidden", tab !== "subs");
+  function switchDrawerTab(tab, animate = true) {
+    const next = tab === "subs" ? "subs" : "settings";
+    const changed = state.drawerTab !== next;
+    state.drawerTab = next;
+    const isSubs = next === "subs";
+    const settingsEl = $("tabSettings");
+    const subsEl = $("tabSubs");
+    settingsEl.classList.remove("sub-enter-right", "sub-enter-left");
+    subsEl.classList.remove("sub-enter-right", "sub-enter-left");
+    settingsEl.classList.toggle("hidden", isSubs);
+    subsEl.classList.toggle("hidden", !isSubs);
+    $("drawerTitle").textContent = isSubs ? "日历订阅" : "设置";
+    $("drawerBackText").textContent = isSubs ? "设置" : "返回";
+    if (isSubs) subsEl.scrollTop = 0;
+    if (animate && changed) {
+      const target = isSubs ? subsEl : settingsEl;
+      void target.offsetWidth;
+      target.classList.add(isSubs ? "sub-enter-right" : "sub-enter-left");
+    }
   }
 
   function closeYMPopover() {
@@ -2237,7 +2447,7 @@
     state.weather = data.weather || null;
     state.timeSync = data.timeSync || null;
     state.update = data.update || null;
-    state.version = data.version || "1.6.5";
+    state.version = data.version || "1.6.6";
     $("appVersion").textContent = `v${state.version}`;
     renderSettingsControls();
     renderSubscriptions();
@@ -2934,8 +3144,10 @@
       e.stopPropagation();
       closeYMPopover();
       closeTodoTimePicker();
+      closeTimePicker();
       closeDayDetailPopover();
       $("countdownPopover").classList.add("hidden");
+      $("workPopover").classList.add("hidden");
       const willOpen = $("weatherPopover").classList.contains("hidden");
       if (!willOpen) setWeatherCityPickerOpen(false);
       else {
@@ -2967,8 +3179,10 @@
       e.stopPropagation();
       closeYMPopover();
       closeTodoTimePicker();
+      closeTimePicker();
       closeDayDetailPopover();
       $("weatherPopover").classList.add("hidden");
+      $("workPopover").classList.add("hidden");
       closeDayContextMenu();
       const pop = $("countdownPopover");
       if (pop.classList.contains("hidden")) {
@@ -2986,42 +3200,40 @@
       syncPopoverBackdrop();
     });
 
-    $("countdownCard").addEventListener("click", () => {
-      closeYMPopover();
-      closeAllPopovers();
-      closeDayContextMenu();
-      state.collapsedBeforeDrawer = !state.settings.agendaExpanded;
-      if (state.collapsedBeforeDrawer) setAgendaExpanded(true, false);
-      state.workConfigExpanded = state.settings.workEnabled !== false;
-      renderWorkSettings();
-      openDrawer("settings");
-      setTimeout(() => {
-        const grp = $("workSettingsGroup");
-        if (grp) grp.scrollIntoView({ behavior: "smooth", block: "start" });
-      }, 220);
+    $("countdownCard").addEventListener("click", (e) => {
+      e.stopPropagation();
+      if ($("workPopover").classList.contains("hidden")) {
+        openWorkPopover();
+      } else {
+        closeWorkPopover();
+      }
     });
+    $("workPopover").addEventListener("click", (e) => {
+      e.stopPropagation();
+      const tp = $("wkTimePicker");
+      if (!tp.classList.contains("hidden") && !tp.contains(e.target) && !$("wkStartBtn").contains(e.target) && !$("wkEndBtn").contains(e.target)) {
+        closeTimePicker();
+      }
+    });
+    $("wpkCloseBtn").addEventListener("click", closeWorkPopover);
 
-    // Work schedule controls & custom inline time picker
-    const toggleWorkExpanded = () => {
+    // Work schedule controls (in #workPopover and #workSettingsGroup summary row)
+    const openWorkFromSettings = () => {
       if (state.settings.workEnabled === false) return;
-      state.workConfigExpanded = !state.workConfigExpanded;
-      if (!state.workConfigExpanded) closeTimePicker();
-      renderWorkSettings();
+      openWorkPopover(true);
     };
     $("wkSummaryRow").addEventListener("click", (e) => {
-      if (e.target === $("wkEnabled") || $("wkExpandBtn").contains(e.target)) return;
-      toggleWorkExpanded();
-    });
-    $("wkExpandBtn").addEventListener("click", (e) => {
+      if (e.target === $("wkEnabled") || $("wkOpenBtn").contains(e.target)) return;
       e.stopPropagation();
-      toggleWorkExpanded();
+      openWorkFromSettings();
+    });
+    $("wkOpenBtn").addEventListener("click", (e) => {
+      e.stopPropagation();
+      openWorkFromSettings();
     });
     $("wkEnabled").addEventListener("click", (e) => e.stopPropagation());
     $("wkEnabled").addEventListener("change", (e) => {
-      if (!e.target.checked) {
-        state.workConfigExpanded = false;
-        closeTimePicker();
-      }
+      if (!e.target.checked) closeWorkPopover();
       updateWorkSettings({ workEnabled: e.target.checked });
     });
     $("wkStartBtn").addEventListener("click", (e) => { e.stopPropagation(); openTimePicker("start"); });
@@ -3167,6 +3379,10 @@
         cp.classList.add("hidden");
         syncPopoverBackdrop();
       }
+      const wpk = $("workPopover");
+      if (!wpk.classList.contains("hidden") && !wpk.contains(e.target) && !$("countdownCard").contains(e.target)) {
+        closeWorkPopover();
+      }
       const tp = $("wkTimePicker");
       if (!tp.classList.contains("hidden") && !tp.contains(e.target) && !$("wkStartBtn").contains(e.target) && !$("wkEndBtn").contains(e.target)) {
         closeTimePicker();
@@ -3198,14 +3414,18 @@
     });
     $("settingsBtn").addEventListener("click", () => {
       closeAllPopovers();
-      state.workConfigExpanded = false;
       renderWorkSettings();
-      state.collapsedBeforeDrawer = !state.settings.agendaExpanded;
-      if (state.collapsedBeforeDrawer) setAgendaExpanded(true, false);
       openDrawer("settings");
     });
-    $("drawerCloseBtn").addEventListener("click", closeDrawer);
-    document.querySelectorAll("#drawerTabs .seg-btn").forEach((btn) => btn.addEventListener("click", () => switchDrawerTab(btn.dataset.tab)));
+    $("drawerCloseBtn").addEventListener("click", () => {
+      if (state.drawerTab === "subs") switchDrawerTab("settings");
+      else closeDrawer();
+    });
+    $("subsEntryRow").addEventListener("click", () => switchDrawerTab("subs"));
+    $("openSubsBtn").addEventListener("click", (e) => {
+      e.stopPropagation();
+      switchDrawerTab("subs");
+    });
 
     $("todoTimeToggle").addEventListener("click", (e) => {
       e.stopPropagation();
@@ -3270,6 +3490,15 @@
         if (e.target.checked && !state.weather) { state.weather = await api("/api/weather/refresh", { method: "POST" }); renderWeather(); }
       } catch (err) { showToast(err.message, true); }
     });
+    $("dashOrderBtn").addEventListener("click", () => {
+      const next = state.settings.dashOrder === "work_first" ? "weather_first" : "work_first";
+      saveSettingsPatch({ dashOrder: next }).catch((err) => showToast(err.message, true));
+    });
+    document.querySelectorAll("#wpkStyleSeg .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        saveSettingsPatch({ workCardStyle: btn.dataset.style }).catch((err) => showToast(err.message, true));
+      });
+    });
     $("optTakeover").addEventListener("change", (e) => saveSettingsPatch({ takeoverTaskbarClock: e.target.checked }).catch((err) => showToast(err.message, true)));
     $("optHotkey").addEventListener("change", (e) => saveSettingsPatch({ enableHotkey: e.target.checked }).catch((err) => showToast(err.message, true)));
     $("optAutostart").addEventListener("change", (e) => saveSettingsPatch({ autostart: e.target.checked }).catch((err) => showToast(err.message, true)));
@@ -3284,28 +3513,11 @@
       closeCustomAccentPanel();
       saveSettingsPatch({ accentColor: val }).catch((err) => showToast(err.message, true));
     }));
-    const onSliderChange = () => {
-      const h = Number($("capHueSlider").value);
-      const s = Number($("capSatSlider").value);
-      const hex = hslToHex(h, s, 48);
+    $("capHueSlider").addEventListener("input", () => {
+      const hex = hslToHex(Number($("capHueSlider").value), 72, 48);
       syncCustomAccentControls(hex);
       applyAccentPalette(hex, resolveIsLight(state.settings.theme));
       scheduleCustomAccentSave(hex);
-    };
-    $("capHueSlider").addEventListener("input", onSliderChange);
-    $("capSatSlider").addEventListener("input", onSliderChange);
-    $("capHexInput").addEventListener("input", (e) => {
-      const raw = e.target.value.trim();
-      const candidate = raw.startsWith("#") ? raw : `#${raw}`;
-      if (isCustomHex(candidate)) {
-        const hex = candidate.toLowerCase();
-        syncCustomAccentControls(hex);
-        applyAccentPalette(hex, resolveIsLight(state.settings.theme));
-        scheduleCustomAccentSave(hex);
-      }
-    });
-    $("capHexInput").addEventListener("blur", () => {
-      $("capHexInput").value = state.customAccentHex;
     });
     $("capDoneBtn").addEventListener("click", closeCustomAccentPanel);
     document.querySelectorAll("#clockFmtSeg .seg-btn").forEach((btn) => btn.addEventListener("click", async () => {
@@ -3412,6 +3624,13 @@
     });
 
     $("quitAppBtn").addEventListener("click", async () => { try { await api("/api/app/quit", { method: "POST" }); } catch {} });
+    $("openRepoBtn").addEventListener("click", async () => {
+      try {
+        await api("/api/app/open-repo", { method: "POST" });
+      } catch (e) {
+        showToast(e.message, true);
+      }
+    });
 
     $("checkUpdateBtn").addEventListener("click", async () => {
       if (state.update && (state.update.hasUpdate || isUpdateBusy(state.update))) {
@@ -3483,11 +3702,16 @@
         if (!$("todoTimePicker").classList.contains("hidden")) { closeTodoTimePicker(); return; }
         if (!$("dayDetailPopover").classList.contains("hidden")) { closeDayDetailPopover(); return; }
         if (!$("wkTimePicker").classList.contains("hidden")) { closeTimePicker(); return; }
+        if (!$("workPopover").classList.contains("hidden")) { closeWorkPopover(); return; }
         if (!$("cdDatePicker").classList.contains("hidden")) { closeDatePicker(); return; }
         if (!$("countdownPopover").classList.contains("hidden")) { closeDatePicker(); $("countdownPopover").classList.add("hidden"); syncPopoverBackdrop(); return; }
         if (!$("weatherPopover").classList.contains("hidden")) { setWeatherCityPickerOpen(false); $("weatherPopover").classList.add("hidden"); syncPopoverBackdrop(); return; }
         if (!$("ymPopover").classList.contains("hidden")) { closeYMPopover(); return; }
-        if (state.drawerOpen) { closeDrawer(); return; }
+        if (state.drawerOpen) {
+          if (state.drawerTab === "subs") switchDrawerTab("settings");
+          else closeDrawer();
+          return;
+        }
         if (!inInput) { e.preventDefault(); api("/api/window/hide", { method: "POST" }).catch(() => {}); }
         return;
       }

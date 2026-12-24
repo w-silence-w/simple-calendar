@@ -20,7 +20,7 @@ import (
 const (
 	logicalWidth           = 396
 	logicalHeightCollapsed = 556
-	logicalHeightExpanded  = 744
+	logicalHeightExpanded  = 692
 	marginLogical          = 0
 )
 
@@ -43,6 +43,8 @@ type AppWindow struct {
 
 	mu                 sync.Mutex
 	settings           store.Settings
+	drawerOpen         bool
+	resizeWaiters      []chan struct{}
 	pendingEvents      []string
 	lastDeactivateHide time.Time
 	lastShownDay       int
@@ -149,6 +151,25 @@ func (a *AppWindow) PostRestoreFocus() {
 	}
 }
 
+func (a *AppWindow) SetDrawerOpen(open bool) {
+	a.mu.Lock()
+	a.drawerOpen = open
+	if a.hwnd == 0 || a.quitting {
+		a.mu.Unlock()
+		return
+	}
+	done := make(chan struct{}, 1)
+	a.resizeWaiters = append(a.resizeWaiters, done)
+	hwnd := a.hwnd
+	a.mu.Unlock()
+
+	_, _, _ = procPostMessageW.Call(hwnd, WM_APP_DRAWER_STATE, 0, 0)
+	select {
+	case <-done:
+	case <-time.After(150 * time.Millisecond):
+	}
+}
+
 func (a *AppWindow) Run(serverURL, authToken string, startSilent bool) error {
 	globalApp = a
 
@@ -160,14 +181,13 @@ func (a *AppWindow) Run(serverURL, authToken string, startSilent bool) error {
 	cursor, _, _ := procLoadCursorW.Call(0, IDC_ARROW)
 	className := utf16Ptr(WndClassName)
 
-	todayDay := time.Now().Day()
 	wc := WNDCLASSEXW{
 		CbSize:        uint32(unsafe.Sizeof(WNDCLASSEXW{})),
 		Style:         CS_HREDRAW | CS_VREDRAW | CS_DROPSHADOW,
 		LpfnWndProc:   syscall.NewCallback(wndProc),
 		HInstance:     hInst,
-		HIcon:         CreateDayIconSized(todayDay, 32),
-		HIconSm:       CreateDayIcon(todayDay),
+		HIcon:         LoadAppIcon(32),
+		HIconSm:       LoadAppIcon(SmallIconSize()),
 		HCursor:       cursor,
 		HbrBackground: 0,
 		LpszClassName: className,
@@ -290,10 +310,26 @@ func (a *AppWindow) currentSettings() store.Settings {
 }
 
 func (a *AppWindow) targetLogicalHeight() int32 {
-	if a.currentSettings().AgendaExpanded {
+	a.mu.Lock()
+	expanded := a.settings.AgendaExpanded || a.drawerOpen
+	a.mu.Unlock()
+	if expanded {
 		return logicalHeightExpanded
 	}
 	return logicalHeightCollapsed
+}
+
+func (a *AppWindow) resizeIfNeeded() {
+	if a.hwnd != 0 && a.targetLogicalHeight() != a.lastLogicalHeight {
+		if r, ok := FindPrimaryClockRect(); ok {
+			a.positionAndResize(r, true)
+		} else {
+			a.positionAndResize(RECT{}, false)
+		}
+		if a.webview != nil {
+			a.webview.NotifyParentWindowPositionChanged()
+		}
+	}
 }
 
 func (a *AppWindow) syncOutsideDismiss() {
@@ -313,16 +349,7 @@ func (a *AppWindow) applyRuntimeSettings() {
 	// Keep autostart registry synced if toggled in settings
 	_ = SetAutostart(s.Autostart)
 	// Resize flush against taskbar when agenda expand/collapse changes
-	if a.hwnd != 0 && a.targetLogicalHeight() != a.lastLogicalHeight {
-		if r, ok := FindPrimaryClockRect(); ok {
-			a.positionAndResize(r, true)
-		} else {
-			a.positionAndResize(RECT{}, false)
-		}
-		if a.webview != nil {
-			a.webview.NotifyParentWindowPositionChanged()
-		}
-	}
+	a.resizeIfNeeded()
 }
 
 func (a *AppWindow) isVisible() bool {
@@ -444,6 +471,9 @@ func (a *AppWindow) show(anchor RECT, hasAnchor bool) {
 }
 
 func (a *AppWindow) hide() {
+	a.mu.Lock()
+	a.drawerOpen = false
+	a.mu.Unlock()
 	if !a.isVisible() {
 		return
 	}
@@ -648,6 +678,19 @@ func wndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 	case WM_APP_APPLY_SETTING:
 		if a != nil {
 			a.applyRuntimeSettings()
+		}
+		return 0
+
+	case WM_APP_DRAWER_STATE:
+		if a != nil {
+			a.resizeIfNeeded()
+			a.mu.Lock()
+			waiters := a.resizeWaiters
+			a.resizeWaiters = nil
+			a.mu.Unlock()
+			for _, ch := range waiters {
+				close(ch)
+			}
 		}
 		return 0
 

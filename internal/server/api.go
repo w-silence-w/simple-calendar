@@ -19,7 +19,9 @@ import (
 	"jianli/internal/weather"
 )
 
-var AppVersion = "1.6.5"
+var AppVersion = "1.6.6"
+
+const RepoURL = "https://github.com/w-silence-w/simple-calendar"
 
 type ClockFormatInfo struct {
 	Preset               string `json:"preset"`
@@ -37,6 +39,7 @@ type Callbacks struct {
 	OnNotifyUI          func(eventType string)
 	OnSuppressAutoHide  func(bool)
 	OnRestoreFocus      func()
+	OnDrawerOpen        func(bool)
 	GetSystemTheme      func() (isDark bool, accentHex string)
 	GetClockFormat      func(savedOrig string) ClockFormatInfo
 	ApplyClockPreset    func(preset, savedOrig string) (ClockFormatInfo, string, error)
@@ -241,6 +244,8 @@ func (s *Server) handleAPI(r *Request) *Response {
 		return s.handleTogglePin(r)
 	case p == "window/agenda" && r.Method == "POST":
 		return s.handleToggleAgenda(r)
+	case p == "window/drawer" && r.Method == "POST":
+		return s.handleDrawerState(r)
 	case p == "window/hide" && r.Method == "POST":
 		if s.cb.OnHideWindow != nil {
 			s.cb.OnHideWindow()
@@ -251,6 +256,14 @@ func (s *Server) handleAPI(r *Request) *Response {
 			s.cb.OnQuitApp()
 		}
 		return jsonResp(200, map[string]bool{"ok": true})
+	case p == "app/open-repo" && r.Method == "POST":
+		if s.cb.OpenURL == nil {
+			return jsonResp(500, map[string]string{"error": "当前环境不支持打开浏览器"})
+		}
+		if err := s.cb.OpenURL(RepoURL); err != nil {
+			return jsonResp(500, map[string]string{"error": "打开浏览器失败：" + err.Error()})
+		}
+		return jsonResp(200, map[string]any{"ok": true, "url": RepoURL})
 	case p == "update/status" && r.Method == "GET":
 		if s.updater == nil {
 			return jsonResp(200, nil)
@@ -636,6 +649,21 @@ func (s *Server) handleToggleAgenda(r *Request) *Response {
 		s.cb.OnSettingsChanged(saved)
 	}
 	return jsonResp(200, saved)
+}
+
+func (s *Server) handleDrawerState(r *Request) *Response {
+	var body struct {
+		Open bool `json:"open"`
+	}
+	if len(r.Body) > 0 {
+		if err := json.Unmarshal(r.Body, &body); err != nil {
+			return jsonResp(400, map[string]string{"error": "请求格式错误"})
+		}
+	}
+	if s.cb.OnDrawerOpen != nil {
+		s.cb.OnDrawerOpen(body.Open)
+	}
+	return jsonResp(200, map[string]bool{"ok": true, "open": body.Open})
 }
 
 func (s *Server) handleWeatherRefresh(r *Request) *Response {

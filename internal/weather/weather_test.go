@@ -25,6 +25,28 @@ func TestNormalizeChineseCity(t *testing.T) {
 	}
 }
 
+func TestDescribeQQIcons(t *testing.T) {
+	cases := map[string]string{
+		"雨夹雪":  "sleet",
+		"暴雨":   "heavy-rain",
+		"大雨":   "heavy-rain",
+		"沙尘暴":  "dust",
+		"浮尘":   "dust",
+		"雾霾":   "fog",
+		"雷阵雨":  "thunder",
+		"小雪":   "snow",
+		"小雨":   "rain",
+		"多云":   "partly",
+		"阴":    "cloud",
+		"晴":    "sun",
+	}
+	for in, want := range cases {
+		if got := DescribeQQ(in); got != want {
+			t.Fatalf("DescribeQQ(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestQQWeatherSearchAndForecast(t *testing.T) {
 	today := time.Now().Format("2006-01-02")
 	todayCompact := time.Now().Format("20060102")

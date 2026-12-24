@@ -327,11 +327,17 @@ func DescribeQQ(weatherText string) string {
 	switch {
 	case strings.Contains(weatherText, "雷"):
 		return "thunder"
+	case strings.Contains(weatherText, "雨夹雪"):
+		return "sleet"
 	case strings.Contains(weatherText, "雪") || strings.Contains(weatherText, "冰雹"):
 		return "snow"
+	case strings.Contains(weatherText, "暴雨") || strings.Contains(weatherText, "大雨"):
+		return "heavy-rain"
 	case strings.Contains(weatherText, "雨"):
 		return "rain"
-	case strings.Contains(weatherText, "雾") || strings.Contains(weatherText, "霾") || strings.Contains(weatherText, "沙") || strings.Contains(weatherText, "尘"):
+	case strings.Contains(weatherText, "沙") || strings.Contains(weatherText, "尘"):
+		return "dust"
+	case strings.Contains(weatherText, "雾") || strings.Contains(weatherText, "霾"):
 		return "fog"
 	case strings.Contains(weatherText, "多云"):
 		return "partly"
@@ -366,9 +372,9 @@ func DescribeWMO(code int) (text, icon string) {
 	case 63:
 		return "中雨", "rain"
 	case 65:
-		return "大雨", "rain"
+		return "大雨", "heavy-rain"
 	case 66, 67:
-		return "冻雨", "rain"
+		return "冻雨", "sleet"
 	case 71:
 		return "小雪", "snow"
 	case 73:

@@ -56,7 +56,7 @@
         <div class="wc-left">
           <div class="wc-top">
             <span class="wc-icon" id="weatherPillIcon"></span>
-            <span class="wc-temp" id="weatherPillTemp">--°</span>
+            <span class="wc-temp" id="weatherPillTemp">--<span class="temp-unit">°C</span></span>
             <span class="wc-text" id="weatherPillText">--</span>
             <span class="aqi-badge hidden wc-aqi-dual" id="weatherPillAqi"></span>
             <span class="alert-badge hidden wc-alert-dual" id="weatherPillAlert"></span>
@@ -76,7 +76,10 @@
         </div>
       </button>
 
-      <button type="button" class="dash-card countdown-card" id="countdownCard" title="点击前往下班倒计时设置">
+      <button type="button" class="dash-card countdown-card" id="countdownCard" title="点击配置下班倒计时">
+        <div class="work-charge-bg hidden" id="workChargeBg" aria-hidden="true">
+          <div class="work-charge-fill" id="workChargeFill"></div>
+        </div>
         <div class="cd-top">
           <span class="cd-icon" id="cdIcon"></span>
           <span class="cd-value" id="cdMainValue">--</span>
@@ -100,7 +103,7 @@
       <div class="wp-header">
         <div class="wp-main">
           <span class="wp-icon" id="wpIcon"></span>
-          <span class="wp-temp" id="wpTemp">--°</span>
+          <span class="wp-temp" id="wpTemp">--<span class="temp-unit">°C</span></span>
           <div class="wp-meta">
             <div class="wp-city-row">
               <button type="button" class="wp-city-btn" id="wpCityBtn" title="点击切换城市" aria-expanded="false">
@@ -108,9 +111,11 @@
                 <span class="wp-city" id="wpCity">--</span>
                 <svg class="wp-city-chev" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
               </button>
+            </div>
+            <div class="wp-desc-row">
+              <span class="wp-desc" id="wpDesc">--</span>
               <span class="aqi-badge hidden" id="wpAqiBadge"></span>
             </div>
-            <div class="wp-desc" id="wpDesc">--</div>
           </div>
         </div>
         <div class="wp-header-actions">
@@ -212,6 +217,116 @@
             </div>
           </form>
         </div>
+      </div>
+    </div>
+
+    <!-- Work Countdown Settings Popover -->
+    <div class="popover work-popover hidden" id="workPopover" role="dialog" aria-labelledby="wpkTitle">
+      <div class="wpk-head">
+        <div class="wpk-title-col">
+          <h2 class="wpk-title" id="wpkTitle">下班倒计时</h2>
+          <div class="wpk-sub" id="wpkSub">09:00–18:00 · 双休 · 联动节假日</div>
+        </div>
+        <button type="button" class="dd-icon-btn dd-close-btn" id="wpkCloseBtn" title="关闭 (Esc)" aria-label="关闭下班倒计时设置">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="wpk-body">
+        <div class="wpk-style-row">
+          <span class="wk-block-title">卡片样式</span>
+          <div class="segmented small" id="wpkStyleSeg">
+            <button type="button" class="seg-btn" data-style="classic">经典</button>
+            <button type="button" class="seg-btn" data-style="charge">充能进度</button>
+          </div>
+        </div>
+        <div class="wk-time-grid">
+          <button type="button" class="wk-time-card" id="wkStartBtn">
+            <span class="wk-time-lbl">上班时间</span>
+            <span class="wk-time-row">
+              <span class="wk-time-val" id="wkStartText">09:00</span>
+              <svg class="wk-clock-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            </span>
+          </button>
+          <span class="wk-time-arrow">→</span>
+          <button type="button" class="wk-time-card" id="wkEndBtn">
+            <span class="wk-time-lbl">下班时间</span>
+            <span class="wk-time-row">
+              <span class="wk-time-val" id="wkEndText">18:00</span>
+              <svg class="wk-clock-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            </span>
+          </button>
+        </div>
+
+        <div class="mini-picker time-picker hidden" id="wkTimePicker">
+          <div class="tp-head">
+            <span class="tp-title" id="tpTitle">选择上班时间</span>
+            <span class="tp-preview" id="tpPreview">09:00</span>
+            <button type="button" class="tp-done-btn" id="tpDoneBtn">完成</button>
+          </div>
+          <div class="tp-quick-mins" id="tpQuickMins">
+            <button type="button" class="tp-qmin" data-min="0">:00</button>
+            <button type="button" class="tp-qmin" data-min="15">:15</button>
+            <button type="button" class="tp-qmin" data-min="30">:30</button>
+            <button type="button" class="tp-qmin" data-min="45">:45</button>
+          </div>
+          <div class="tp-cols">
+            <div class="tp-col">
+              <div class="tp-col-lbl">时</div>
+              <div class="tp-col-list" id="tpHours"></div>
+            </div>
+            <div class="tp-col">
+              <div class="tp-col-lbl">分</div>
+              <div class="tp-col-list" id="tpMins"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="wk-presets" id="wkPresets">
+          <button type="button" class="wk-preset-chip" data-start="09:00" data-end="18:00">09:00–18:00</button>
+          <button type="button" class="wk-preset-chip" data-start="09:30" data-end="18:30">09:30–18:30</button>
+          <button type="button" class="wk-preset-chip" data-start="08:30" data-end="17:30">08:30–17:30</button>
+          <button type="button" class="wk-preset-chip" data-start="09:00" data-end="17:30">09:00–17:30</button>
+        </div>
+
+        <div class="wk-drawer-sub">
+          <div class="wk-block-title">休息制度</div>
+          <div class="segmented small full" id="wkRestModeSeg">
+            <button type="button" class="seg-btn" data-mode="double">双休</button>
+            <button type="button" class="seg-btn" data-mode="single">单休</button>
+            <button type="button" class="seg-btn" data-mode="alt">大小周</button>
+            <button type="button" class="seg-btn" data-mode="custom">自定义</button>
+          </div>
+
+          <!-- Single rest day picker -->
+          <div class="wk-sub hidden" id="wkSingleWrap">
+            <span class="wk-sub-lbl">每周固定休息日</span>
+            <div class="wk-days-grid" id="wkSingleDays"></div>
+          </div>
+
+          <!-- Alternating big/small week picker -->
+          <div class="wk-sub hidden" id="wkAltWrap">
+            <div class="segmented small full-2" id="wkAltCurrentSeg">
+              <button type="button" class="seg-btn" data-big="1">本周大周(双休)</button>
+              <button type="button" class="seg-btn" data-big="0">本周小周(单休)</button>
+            </div>
+            <span class="wk-sub-lbl">小周休息日</span>
+            <div class="wk-days-grid" id="wkAltDays"></div>
+          </div>
+
+          <!-- Custom multi-select rest days -->
+          <div class="wk-sub hidden" id="wkCustomWrap">
+            <span class="wk-sub-lbl">勾选每周休息日</span>
+            <div class="wk-days-grid" id="wkCustomDays"></div>
+          </div>
+        </div>
+
+        <label class="wk-inline-switch">
+          <div class="wk-hero-info">
+            <div class="wk-switch-title">联动中国法定节假日</div>
+            <div class="wk-hero-desc">放假自动暂停，调休自动开启</div>
+          </div>
+          <input type="checkbox" class="toggle small" id="wkRespectHol" />
+        </label>
       </div>
     </div>
 
@@ -422,81 +537,61 @@
       <div class="drawer-header">
         <button type="button" class="back-btn" id="drawerCloseBtn">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg>
-          <span>返回</span>
+          <span id="drawerBackText">返回</span>
         </button>
-        <div class="segmented" id="drawerTabs">
-          <button type="button" class="seg-btn active" data-tab="settings">常规设置</button>
-          <button type="button" class="seg-btn" data-tab="subs">日历订阅</button>
-        </div>
+        <span class="drawer-title" id="drawerTitle">设置</span>
+        <span class="drawer-header-spacer" aria-hidden="true"></span>
       </div>
 
       <div class="drawer-body" id="tabSettings">
-        <div class="setting-section-title">外观与主题</div>
+        <div class="setting-section-title">外观与显示</div>
         <div class="setting-group">
-          <div class="setting-item no-click">
+          <div class="setting-item no-click clock-fmt-item">
             <span class="setting-icon si-violet">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
             </span>
-            <div class="setting-info">
-              <div class="setting-title">颜色模式</div>
-              <div class="setting-desc">跟随 Windows 自动切换深浅</div>
-            </div>
-            <div class="segmented small" id="themeSegmented">
-              <button type="button" class="seg-btn" data-theme-val="system">系统</button>
-              <button type="button" class="seg-btn" data-theme-val="light">浅色</button>
-              <button type="button" class="seg-btn" data-theme-val="dark">暗色</button>
-            </div>
-          </div>
-
-          <div class="setting-item no-click">
-            <span class="setting-icon si-accent">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>
-            </span>
-            <div class="setting-info">
-              <div class="setting-title">主题强调色</div>
-              <div class="setting-desc">今日标记、开关与主按钮配色</div>
-            </div>
-            <div class="accent-picker" id="accentPicker">
-              <button type="button" class="accent-swatch" data-accent="system" title="跟随 Windows 强调色">
-                <span class="as-tag">系</span>
-              </button>
-              <button type="button" class="accent-swatch" data-accent="blue" title="经典蓝" style="--sw:#2f64e8"></button>
-              <button type="button" class="accent-swatch" data-accent="teal" title="青绿" style="--sw:#0d9488"></button>
-              <button type="button" class="accent-swatch" data-accent="amber" title="暖橙" style="--sw:#ea580c"></button>
-              <button type="button" class="accent-swatch" data-accent="violet" title="丁香紫" style="--sw:#7c3aed"></button>
-              <button type="button" class="accent-swatch custom-swatch" id="customAccentBtn" data-accent="custom" title="自定义主题强调色">
-                <span class="as-custom-ico" aria-hidden="true">+</span>
-              </button>
+            <div class="clock-fmt-body">
+              <div class="clock-fmt-top">
+                <div class="setting-title">外观主题</div>
+                <div class="segmented small" id="themeSegmented">
+                  <button type="button" class="seg-btn" data-theme-val="system">系统</button>
+                  <button type="button" class="seg-btn" data-theme-val="light">浅色</button>
+                  <button type="button" class="seg-btn" data-theme-val="dark">暗色</button>
+                </div>
+              </div>
+              <div class="clock-fmt-bottom">
+                <div class="setting-desc">主题强调色</div>
+                <div class="accent-picker" id="accentPicker">
+                  <button type="button" class="accent-swatch" data-accent="system" title="跟随 Windows 强调色">
+                    <span class="as-tag">系</span>
+                  </button>
+                  <button type="button" class="accent-swatch" data-accent="blue" title="经典蓝" style="--sw:#2f64e8"></button>
+                  <button type="button" class="accent-swatch" data-accent="teal" title="青绿" style="--sw:#0d9488"></button>
+                  <button type="button" class="accent-swatch" data-accent="amber" title="暖橙" style="--sw:#ea580c"></button>
+                  <button type="button" class="accent-swatch" data-accent="violet" title="丁香紫" style="--sw:#7c3aed"></button>
+                  <button type="button" class="accent-swatch custom-swatch" id="customAccentBtn" data-accent="custom" title="自定义主题强调色">
+                    <span class="as-custom-ico" aria-hidden="true">+</span>
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
 
           <div class="custom-accent-panel hidden" id="customAccentPanel">
-            <div class="cap-head">
-              <span class="cap-preview" id="capPreview"></span>
-              <span class="cap-title">自定义强调色</span>
-              <input type="text" class="cap-hex-input" id="capHexInput" maxlength="7" spellcheck="false" placeholder="#2f64e8" />
+            <div class="cap-chips" id="capQuickChips"></div>
+            <div class="cap-hue-bar">
+              <span class="cap-preview" id="capPreview" aria-hidden="true"></span>
+              <input type="range" class="cap-range cap-hue" id="capHueSlider" min="0" max="359" value="222" aria-label="调整主题色相" />
               <button type="button" class="tp-done-btn" id="capDoneBtn">完成</button>
             </div>
-            <div class="cap-sliders">
-              <div class="cap-slider-row">
-                <span class="cap-sl-lbl">色相</span>
-                <input type="range" class="cap-range cap-hue" id="capHueSlider" min="0" max="359" value="222" />
-              </div>
-              <div class="cap-slider-row">
-                <span class="cap-sl-lbl">鲜艳</span>
-                <input type="range" class="cap-range cap-sat" id="capSatSlider" min="20" max="92" value="78" />
-              </div>
-            </div>
-            <div class="cap-chips" id="capQuickChips"></div>
           </div>
 
-          <div class="setting-item no-click">
+          <div class="setting-item no-click" title="控制顶部实时时钟秒数与假期倒数显示">
             <span class="setting-icon si-slate">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
             </span>
             <div class="setting-info">
-              <div class="setting-title">顶部信息显示</div>
-              <div class="setting-desc">实时时钟秒数与假期倒数</div>
+              <div class="setting-title">顶部信息</div>
             </div>
             <div class="header-opts-actions">
               <label class="clock-sec-label" title="顶部实时时钟显示 :SS">
@@ -510,20 +605,19 @@
             </div>
           </div>
 
-          <label class="setting-item">
+          <div class="setting-item no-click" title="显示实况天气、4 日预报及双卡顺序">
             <span class="setting-icon si-amber">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/></svg>
             </span>
             <div class="setting-info">
-              <div class="setting-title">显示天气卡片</div>
-              <div class="setting-desc">实况天气、空气质量与 4 日预报</div>
+              <div class="setting-title">天气卡片</div>
             </div>
-            <input type="checkbox" class="toggle" id="optWeatherEnabled" />
-          </label>
-        </div>
+            <div class="wk-summary-actions">
+              <button type="button" class="ghost-btn compact-btn" id="dashOrderBtn" title="点击互换天气与下班倒计时左右位置">天气在左 ⇄</button>
+              <input type="checkbox" class="toggle" id="optWeatherEnabled" />
+            </div>
+          </div>
 
-        <div class="setting-section-title">下班倒计时</div>
-        <div class="setting-group" id="workSettingsGroup">
           <div class="setting-item wk-summary-row" id="wkSummaryRow">
             <span class="setting-icon si-teal">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
@@ -533,101 +627,9 @@
               <div class="setting-desc" id="wkHeroDesc">09:00–18:00 · 双休 · 联动节假日</div>
             </div>
             <div class="wk-summary-actions">
-              <button type="button" class="wk-expand-btn" id="wkExpandBtn" title="展开/收起时段设置" aria-expanded="false">
-                <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
-              </button>
+              <button type="button" class="ghost-btn compact-btn" id="wkOpenBtn">配置</button>
               <input type="checkbox" class="toggle" id="wkEnabled" />
             </div>
-          </div>
-          <div id="wkConfigBody" class="wk-drawer-body hidden">
-            <div class="wk-time-grid">
-              <button type="button" class="wk-time-card" id="wkStartBtn">
-                <span class="wk-time-lbl">上班时间</span>
-                <span class="wk-time-row">
-                  <span class="wk-time-val" id="wkStartText">09:00</span>
-                  <svg class="wk-clock-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-                </span>
-              </button>
-              <span class="wk-time-arrow">→</span>
-              <button type="button" class="wk-time-card" id="wkEndBtn">
-                <span class="wk-time-lbl">下班时间</span>
-                <span class="wk-time-row">
-                  <span class="wk-time-val" id="wkEndText">18:00</span>
-                  <svg class="wk-clock-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-                </span>
-              </button>
-            </div>
-
-            <div class="mini-picker time-picker hidden" id="wkTimePicker">
-              <div class="tp-head">
-                <span class="tp-title" id="tpTitle">选择上班时间</span>
-                <span class="tp-preview" id="tpPreview">09:00</span>
-                <button type="button" class="tp-done-btn" id="tpDoneBtn">完成</button>
-              </div>
-              <div class="tp-quick-mins" id="tpQuickMins">
-                <button type="button" class="tp-qmin" data-min="0">:00</button>
-                <button type="button" class="tp-qmin" data-min="15">:15</button>
-                <button type="button" class="tp-qmin" data-min="30">:30</button>
-                <button type="button" class="tp-qmin" data-min="45">:45</button>
-              </div>
-              <div class="tp-cols">
-                <div class="tp-col">
-                  <div class="tp-col-lbl">时</div>
-                  <div class="tp-col-list" id="tpHours"></div>
-                </div>
-                <div class="tp-col">
-                  <div class="tp-col-lbl">分</div>
-                  <div class="tp-col-list" id="tpMins"></div>
-                </div>
-              </div>
-            </div>
-
-            <div class="wk-presets" id="wkPresets">
-              <button type="button" class="wk-preset-chip" data-start="09:00" data-end="18:00">09:00–18:00</button>
-              <button type="button" class="wk-preset-chip" data-start="09:30" data-end="18:30">09:30–18:30</button>
-              <button type="button" class="wk-preset-chip" data-start="08:30" data-end="17:30">08:30–17:30</button>
-              <button type="button" class="wk-preset-chip" data-start="09:00" data-end="17:30">09:00–17:30</button>
-            </div>
-
-            <div class="wk-drawer-sub">
-              <div class="wk-block-title">休息制度</div>
-              <div class="segmented small full" id="wkRestModeSeg">
-                <button type="button" class="seg-btn" data-mode="double">双休</button>
-                <button type="button" class="seg-btn" data-mode="single">单休</button>
-                <button type="button" class="seg-btn" data-mode="alt">大小周</button>
-                <button type="button" class="seg-btn" data-mode="custom">自定义</button>
-              </div>
-
-              <!-- Single rest day picker -->
-              <div class="wk-sub hidden" id="wkSingleWrap">
-                <span class="wk-sub-lbl">每周固定休息日</span>
-                <div class="wk-days-grid" id="wkSingleDays"></div>
-              </div>
-
-              <!-- Alternating big/small week picker -->
-              <div class="wk-sub hidden" id="wkAltWrap">
-                <div class="segmented small full-2" id="wkAltCurrentSeg">
-                  <button type="button" class="seg-btn" data-big="1">本周大周(双休)</button>
-                  <button type="button" class="seg-btn" data-big="0">本周小周(单休)</button>
-                </div>
-                <span class="wk-sub-lbl">小周休息日</span>
-                <div class="wk-days-grid" id="wkAltDays"></div>
-              </div>
-
-              <!-- Custom multi-select rest days -->
-              <div class="wk-sub hidden" id="wkCustomWrap">
-                <span class="wk-sub-lbl">勾选每周休息日</span>
-                <div class="wk-days-grid" id="wkCustomDays"></div>
-              </div>
-            </div>
-
-            <label class="wk-inline-switch">
-              <div class="wk-hero-info">
-                <div class="wk-switch-title">联动中国法定节假日</div>
-                <div class="wk-hero-desc">放假自动暂停，调休自动开启</div>
-              </div>
-              <input type="checkbox" class="toggle small" id="wkRespectHol" />
-            </label>
           </div>
         </div>
 
@@ -665,27 +667,25 @@
             </span>
             <div class="setting-info">
               <div class="setting-title">接管任务栏时钟</div>
-              <div class="setting-desc">左键弹出；Shift+左键开原日历</div>
+              <div class="setting-desc">Shift + 左键可打开原日历</div>
             </div>
             <input type="checkbox" class="toggle" id="optTakeover" />
           </label>
-          <label class="setting-item">
+          <label class="setting-item" title="在任意界面按 Alt + C 快速呼出或隐藏">
             <span class="setting-icon si-slate">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M7.5 14h9"/></svg>
             </span>
             <div class="setting-info">
               <div class="setting-title">全局快捷键 Alt + C</div>
-              <div class="setting-desc">任意界面快速呼出或隐藏</div>
             </div>
             <input type="checkbox" class="toggle" id="optHotkey" />
           </label>
-          <label class="setting-item">
+          <label class="setting-item" title="开机登录后静默驻留系统托盘">
             <span class="setting-icon si-teal">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v10M18.4 6.6a9 9 0 1 1-12.77.04"/></svg>
             </span>
             <div class="setting-info">
               <div class="setting-title">开机自动启动</div>
-              <div class="setting-desc">登录后静默驻留系统托盘</div>
             </div>
             <input type="checkbox" class="toggle" id="optAutostart" />
           </label>
@@ -698,12 +698,22 @@
               <div class="setting-desc" id="timeSyncDesc">正在检测与网络时间偏差...</div>
             </div>
             <div class="time-sync-actions">
+              <button type="button" class="ghost-btn compact-btn" id="syncTimeBtn">校准</button>
               <label class="clock-sec-label" id="autoTimeSyncLabel" title="联网、唤醒及每 6 小时静默自动校准（首次开启需一次管理员授权；管理员运行全程免弹窗）">
                 <span>自动</span>
-                <input type="checkbox" class="toggle small" id="optAutoTimeSync" />
+                <input type="checkbox" class="toggle" id="optAutoTimeSync" />
               </label>
-              <button type="button" class="ghost-btn compact-btn" id="syncTimeBtn">校准</button>
             </div>
+          </div>
+          <div class="setting-item" id="subsEntryRow" title="导入 .ics 赛程或外部日历">
+            <span class="setting-icon si-accent">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2.5"/><path d="M8 2v4M16 2v4M3 10h18M8 14h4M8 17h7"/></svg>
+            </span>
+            <div class="setting-info">
+              <div class="setting-title">日历订阅</div>
+              <div class="setting-desc hidden" id="subsEntryDesc"></div>
+            </div>
+            <button type="button" class="ghost-btn compact-btn" id="openSubsBtn">管理</button>
           </div>
         </div>
 
@@ -714,8 +724,12 @@
               <span class="al-grid"><i></i><i class="on"></i><i></i><i></i><i></i><i></i></span>
             </span>
             <div class="about-meta">
-              <div class="about-name">简单日历 <span class="ver-badge" id="appVersion">v1.6.5</span> <button type="button" class="upd-pill" id="checkUpdateBtn" title="检查 GitHub Releases 更新">检查更新</button></div>
-              <div class="about-sub">silence · silencew2018@gmail.com</div>
+              <div class="about-name">简单日历 <span class="ver-badge" id="appVersion">v1.6.6</span> <button type="button" class="upd-pill" id="checkUpdateBtn" title="检查 GitHub Releases 更新">检查更新</button></div>
+              <button type="button" class="about-repo-link" id="openRepoBtn" title="在浏览器中打开 GitHub 项目主页">
+                <svg viewBox="0 0 24 24" width="11.5" height="11.5" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/></svg>
+                <span>GitHub 项目主页</span>
+                <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>
+              </button>
             </div>
           </div>
           <button type="button" class="danger-link" id="quitAppBtn">退出程序</button>
@@ -804,7 +818,7 @@
         <div class="qcd-head">
           <div class="upd-title-wrap">
             <span class="qcd-title" id="updModalTitle">发现新版本</span>
-            <span class="qcd-date-tag" id="updVerTag">v1.6.5</span>
+            <span class="qcd-date-tag" id="updVerTag">v1.6.6</span>
           </div>
           <button type="button" class="dd-icon-btn dd-close-btn upd-close-btn" id="updCloseBtn" title="关闭" aria-label="关闭">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>

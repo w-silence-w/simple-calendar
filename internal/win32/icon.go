@@ -9,13 +9,44 @@ import (
 	"unsafe"
 )
 
-// CreateDayIcon renders a crisp Apple/Fluent-style calendar tray HICON at native SM_CXSMICON size.
-func CreateDayIcon(day int) uintptr {
+// SmallIconSize returns the system small icon width (clamped to 16..64).
+func SmallIconSize() int {
 	size := 32
 	if r, _, _ := procGetSystemMetrics.Call(SM_CXSMICON); r >= 16 && r <= 64 {
 		size = int(r)
 	}
-	return CreateDayIconSized(day, size)
+	return size
+}
+
+// LoadAppIcon loads the embedded executable icon (Resource ID 1, assets/app.ico)
+// at the requested pixel size. Falls back to CreateDayIconSized when unlinked (e.g. unit tests).
+func LoadAppIcon(size int) uintptr {
+	if size < 16 {
+		size = 16
+	}
+	if size > 128 {
+		size = 128
+	}
+	hInst, _, _ := procGetModuleHandleW.Call(0)
+	if hInst != 0 {
+		hIcon, _, _ := procLoadImageW.Call(
+			hInst,
+			1, // resource ID 1 in app.rc
+			IMAGE_ICON,
+			uintptr(size),
+			uintptr(size),
+			LR_DEFAULTCOLOR,
+		)
+		if hIcon != 0 {
+			return hIcon
+		}
+	}
+	return CreateDayIconSized(1, size)
+}
+
+// CreateDayIcon renders a crisp Apple/Fluent-style calendar tray HICON at native SM_CXSMICON size.
+func CreateDayIcon(day int) uintptr {
+	return CreateDayIconSized(day, SmallIconSize())
 }
 
 // CreateDayIconSized renders an uncompressed 32-bit BGRA DIB HICON at the specified pixel size

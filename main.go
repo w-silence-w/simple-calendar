@@ -208,6 +208,11 @@ func main() {
 				appWin.PostRestoreFocus()
 			}
 		},
+		OnDrawerOpen: func(open bool) {
+			if appWin != nil {
+				appWin.SetDrawerOpen(open)
+			}
+		},
 		GetSystemTheme: func() (bool, string) {
 			return win32.IsSystemDarkMode(), win32.GetSystemAccentHex()
 		},

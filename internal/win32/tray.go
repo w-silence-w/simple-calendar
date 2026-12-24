@@ -53,7 +53,7 @@ func (t *Tray) buildNID(icon uintptr) NOTIFYICONDATAW {
 }
 
 func (t *Tray) Add(day int) {
-	newIcon := CreateDayIcon(day)
+	newIcon := LoadAppIcon(SmallIconSize())
 	nid := t.buildNID(newIcon)
 	if ok, _, _ := procShell_NotifyIconW.Call(NIM_ADD, uintptr(unsafe.Pointer(&nid))); ok != 0 {
 		if t.icon != 0 && t.icon != newIcon {
@@ -71,16 +71,8 @@ func (t *Tray) UpdateDay(day int) {
 		t.Add(day)
 		return
 	}
-	newIcon := CreateDayIcon(day)
-	nid := t.buildNID(newIcon)
-	if ok, _, _ := procShell_NotifyIconW.Call(NIM_MODIFY, uintptr(unsafe.Pointer(&nid))); ok != 0 {
-		if t.icon != 0 && t.icon != newIcon {
-			_, _, _ = procDestroyIcon.Call(t.icon)
-		}
-		t.icon = newIcon
-	} else {
-		_, _, _ = procDestroyIcon.Call(newIcon)
-	}
+	// Tray icon is unified with the embedded application icon (assets/app.ico),
+	// so no icon replacement is needed when the calendar day changes.
 }
 
 func (t *Tray) Remove() {

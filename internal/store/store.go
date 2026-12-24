@@ -33,6 +33,8 @@ type Settings struct {
 	ShowSeconds          bool    `json:"showSeconds"`          // show :SS in live header clock
 	ShowCountdown        bool    `json:"showCountdown"`        // show holiday/countdown stack next to live clock
 	WeatherEnabled       bool    `json:"weatherEnabled"`       // show dynamic weather card
+	DashOrder            string  `json:"dashOrder"`            // "weather_first" | "work_first"
+	WorkCardStyle        string  `json:"workCardStyle"`        // "classic" | "charge"
 	WeatherProvince      string  `json:"weatherProvince"`      // e.g. 四川
 	WeatherCity          string  `json:"weatherCity"`          // e.g. 成都
 	WeatherCounty        string  `json:"weatherCounty"`        // optional county
@@ -64,6 +66,8 @@ func DefaultSettings() Settings {
 		ShowSeconds:          true,
 		ShowCountdown:        true,
 		WeatherEnabled:       true,
+		DashOrder:            "weather_first",
+		WorkCardStyle:        "classic",
 		AgendaExpanded:       false,
 		WorkEnabled:          true,
 		WorkStart:            "09:00",
@@ -94,6 +98,16 @@ func (s *Settings) normalize() {
 	case "system", "dark", "light":
 	default:
 		s.Theme = "system"
+	}
+	switch s.DashOrder {
+	case "weather_first", "work_first":
+	default:
+		s.DashOrder = "weather_first"
+	}
+	switch s.WorkCardStyle {
+	case "classic", "charge":
+	default:
+		s.WorkCardStyle = "classic"
 	}
 	ac := strings.TrimSpace(strings.ToLower(s.AccentColor))
 	switch ac {
