@@ -67,7 +67,7 @@
     clockTimer: null,
     update: null,
     updatePollTimer: null,
-    version: "1.6.2",
+    version: "1.6.3",
     selectedColor: SWATCH_COLORS[0],
     pickerYear: new Date().getFullYear(),
     pickerMode: "month",
@@ -140,7 +140,7 @@
     $("clockH").textContent = String(now.getHours()).padStart(2, "0");
     $("clockM").textContent = String(now.getMinutes()).padStart(2, "0");
     $("clockS").textContent = String(now.getSeconds()).padStart(2, "0");
-    renderCountdownCard(now);
+    renderCountdownCard(now, true);
   }
 
   const ACCENT_PRESETS = {
@@ -384,10 +384,7 @@
   function renderHeader() {
     const t = state.today;
     if (t) {
-      let html = `${t.year}年${t.month}月${t.day}日 · ${escapeHtml(t.lunarMonth)}${escapeHtml(t.lunarDay)}`;
-      if (t.jieQi) html += ` · <span class="sub-jieqi">${escapeHtml(t.jieQi)}</span>`;
-      else if (t.festivals && t.festivals.length > 0) html += ` · <span class="sub-fest">${escapeHtml(t.festivals[0])}</span>`;
-      $("todaySub").innerHTML = html;
+      $("todaySub").textContent = `${t.year}年${t.month}月${t.day}日 · ${t.lunarMonth}${t.lunarDay}`;
     }
     $("clockSecWrap").classList.toggle("hidden", state.settings.showSeconds === false);
     const showCd = state.settings.showCountdown !== false;
@@ -588,25 +585,10 @@
     };
 
     const customs = (state.countdowns || []).filter((x) => !x.isPast);
-    const hasHolidays = !!(state.countdown || (state.upcomingHolidays && state.upcomingHolidays.length > 0));
 
-    // 1. Pinned custom countdowns first
-    for (const c of customs) {
-      if (c.pinned) {
-        pushItem({
-          name: c.name,
-          days: c.daysUntil,
-          isToday: c.daysUntil === 0,
-          color: c.color || "var(--accent-text)",
-        });
-      }
-    }
-
-    // 2. Non-pinned upcoming custom countdowns (leave at least 1 slot if statutory holidays exist)
-    const maxBeforeHoliday = hasHolidays ? Math.max(items.length, maxItems - 1) : maxItems;
-    const restCustoms = customs.filter((x) => !x.pinned).sort((a, b) => a.daysUntil - b.daysUntil);
-    for (const c of restCustoms) {
-      if (items.length >= maxBeforeHoliday) break;
+    // 1. Pinned custom countdowns always appear first (sorted nearest first)
+    const pinnedCustoms = customs.filter((x) => x.pinned).sort((a, b) => a.daysUntil - b.daysUntil);
+    for (const c of pinnedCustoms) {
       pushItem({
         name: c.name,
         days: c.daysUntil,
@@ -615,33 +597,62 @@
       });
     }
 
-    // 3. Active / next statutory holiday + upcoming holidays
+    // 2. Merge unpinned custom countdowns with statutory holidays and sort by daysUntil
+    const candidates = [];
+    for (const c of customs) {
+      if (c.pinned) continue;
+      candidates.push({
+        name: c.name,
+        days: c.daysUntil,
+        isToday: c.daysUntil === 0,
+        color: c.color || "var(--accent-text)",
+        sortDays: c.daysUntil,
+        inHoliday: false,
+        tieOrder: 1,
+      });
+    }
     if (state.countdown) {
       if (state.countdown.kind === "in_holiday") {
-        pushItem({
+        candidates.push({
           name: state.countdown.name,
           days: state.countdown.dayIndex,
           total: state.countdown.totalDays,
           inHoliday: true,
           color: "var(--holiday)",
+          sortDays: -1,
+          tieOrder: state.countdown.name === "除夕" ? 0 : state.countdown.name === "春节" ? 1 : 2,
         });
       } else {
-        pushItem({
+        candidates.push({
           name: state.countdown.name,
           days: state.countdown.daysUntil,
           isToday: state.countdown.daysUntil === 0,
+          inHoliday: false,
           color: "var(--holiday)",
+          sortDays: state.countdown.daysUntil,
+          tieOrder: state.countdown.name === "除夕" ? 0 : state.countdown.name === "春节" ? 1 : 2,
         });
       }
     }
     for (const h of state.upcomingHolidays || []) {
       if (h.daysUntil < 0) continue;
-      pushItem({
+      candidates.push({
         name: h.name,
         days: h.daysUntil,
         isToday: h.daysUntil === 0,
+        inHoliday: false,
         color: "var(--holiday)",
+        sortDays: h.daysUntil,
+        tieOrder: h.name === "除夕" ? 0 : h.name === "春节" ? 1 : 2,
       });
+    }
+    candidates.sort((a, b) => {
+      if (a.sortDays !== b.sortDays) return a.sortDays - b.sortDays;
+      if (a.inHoliday !== b.inHoliday) return a.inHoliday ? -1 : 1;
+      return a.tieOrder - b.tieOrder;
+    });
+    for (const it of candidates) {
+      pushItem(it);
     }
     return items;
   }
@@ -661,13 +672,13 @@
       const safeName = escapeHtml(it.name);
       let body = "";
       if (it.inHoliday) {
-        body = `<span class="cal-cd-name" style="color:${color}">${safeName}</span> <span class="cal-cd-days">${it.days}/${it.total}</span>`;
+        body = `<span class="cal-cd-name" style="color:${color}">${safeName}</span> <span class="cal-cd-days" style="color:${color}">${it.days}/${it.total}</span>`;
         tips.push(`${it.name}假期 第 ${it.days}/${it.total} 天`);
       } else if (it.isToday) {
-        body = `<span class="cal-cd-name" style="color:${color}">${safeName}</span> <span class="cal-cd-days">今天</span>`;
+        body = `<span class="cal-cd-name" style="color:${color}">${safeName}</span> <span class="cal-cd-days" style="color:${color}">今天</span>`;
         tips.push(`${it.name} 就是今天`);
       } else {
-        body = `距 <span class="cal-cd-name" style="color:${color}">${safeName}</span> <span class="cal-cd-days">${it.days}</span> 天`;
+        body = `距<span class="cal-cd-name" style="color:${color}">${safeName}</span>还有<span class="cal-cd-days" style="color:${color}">${it.days}</span>天`;
         tips.push(`距 ${it.name} 还有 ${it.days} 天`);
       }
       return `<span class="hcd-row"><span class="cal-cd-dot" style="background:${color}"></span><span class="hcd-text">${body}</span></span>`;
@@ -726,9 +737,18 @@
     el.textContent = text;
   }
 
-  function renderCountdownCard(now = new Date()) {
-    renderToolbarCountdown();
-    updateDashLayout();
+  function setCdIcon(iconEl, kind) {
+    if (iconEl.dataset.iconKind !== kind) {
+      iconEl.dataset.iconKind = kind;
+      iconEl.innerHTML = cdIconSVG(kind);
+    }
+  }
+
+  function renderCountdownCard(now = new Date(), fromTick = false) {
+    if (!fromTick) {
+      renderToolbarCountdown();
+      updateDashLayout();
+    }
 
     const wt = state.workToday;
     const card = $("countdownCard");
@@ -759,7 +779,7 @@
       if (nowSec < startSec) {
         // Never show "距上班" before work hours
         card.className = "dash-card countdown-card";
-        iconEl.innerHTML = cdIconSVG("work");
+        setCdIcon(iconEl, "work");
         cdMainValue.textContent = ws;
         cdMainLabel.textContent = "开始工作";
         subEl.textContent = `${we} 下班`;
@@ -771,7 +791,7 @@
       if (nowSec < endSec) {
         const pct = Math.min(100, Math.max(0, ((nowSec - startSec) / (endSec - startSec)) * 100));
         card.className = "dash-card countdown-card";
-        iconEl.innerHTML = cdIconSVG("work");
+        setCdIcon(iconEl, "work");
         cdMainValue.textContent = formatHMS(endSec - nowSec);
         cdMainLabel.textContent = "后下班";
         progBar.style.width = `${pct.toFixed(1)}%`;
@@ -787,7 +807,7 @@
       }
 
       card.className = "dash-card countdown-card cd-offwork";
-      iconEl.innerHTML = cdIconSVG("offwork");
+      setCdIcon(iconEl, "offwork");
       cdMainValue.textContent = "已下班";
       cdMainLabel.textContent = "自由时间";
       progWrap.classList.add("hidden");
@@ -799,7 +819,7 @@
     // Rest day or statutory holiday
     progWrap.classList.add("hidden");
     card.className = "dash-card countdown-card cd-offwork";
-    iconEl.innerHTML = cdIconSVG("offwork");
+    setCdIcon(iconEl, "offwork");
     cdMainValue.textContent = "休息日";
     cdMainLabel.textContent = wt.reason || "今日休息";
     subEl.textContent = "今天无需上班";
@@ -931,9 +951,11 @@
     const first = new Date(state.dpYear, state.dpMonth - 1, 1);
     const offset = (first.getDay() + 6) % 7;
     const start = new Date(state.dpYear, state.dpMonth - 1, 1 - offset);
+    const daysInMonth = new Date(state.dpYear, state.dpMonth, 0).getDate();
+    const totalCells = Math.max(35, Math.ceil((offset + daysInMonth) / 7) * 7);
     const todayStr = localDateStr();
 
-    for (let i = 0; i < 42; i++) {
+    for (let i = 0; i < totalCells; i++) {
       const dt = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
       const ds = localDateStr(dt);
       const inCur = dt.getFullYear() === state.dpYear && dt.getMonth() + 1 === state.dpMonth;
@@ -1289,7 +1311,7 @@
             colorsSeen.add(ev.color);
             const dot = document.createElement("span");
             dot.className = "dot";
-            dot.style.background = d.isToday ? "#fff" : (ev.color || "var(--accent)");
+            dot.style.background = ev.color || "var(--accent)";
             dots.appendChild(dot);
           }
         }
@@ -1707,6 +1729,7 @@
   }
 
   function resetToDefaultView(instant = false) {
+    state.expandedEventIds.clear();
     closeQuickCountdownModal();
     closeDayContextMenu();
     closeTimePicker();
@@ -1840,7 +1863,7 @@
     state.weather = data.weather || null;
     state.timeSync = data.timeSync || null;
     state.update = data.update || null;
-    state.version = data.version || "1.6.2";
+    state.version = data.version || "1.6.3";
     $("appVersion").textContent = `v${state.version}`;
     renderSettingsControls();
     renderSubscriptions();
@@ -2277,6 +2300,14 @@
       $("countdownPopover").classList.add("hidden");
       const willOpen = $("weatherPopover").classList.contains("hidden");
       if (!willOpen) setWeatherCityPickerOpen(false);
+      else {
+        const pillRect = $("weatherPill").getBoundingClientRect();
+        const appRect = $("app").getBoundingClientRect();
+        const topPx = Math.round(pillRect.bottom - appRect.top + 6);
+        const wp = $("weatherPopover");
+        wp.style.top = `${topPx}px`;
+        wp.style.maxHeight = `${Math.max(240, Math.round(appRect.height - topPx - 14))}px`;
+      }
       $("weatherPopover").classList.toggle("hidden", !willOpen);
     });
     $("wpCityBtn").addEventListener("click", (e) => {

@@ -4,18 +4,23 @@ package win32
 
 import (
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"unsafe"
 )
 
 type TaskbarHook struct {
-	mu             sync.Mutex
-	mainHwnd       uintptr
-	hookHandle     uintptr
-	hookProc       uintptr
-	swallowingDown bool
-	lastClockRect  RECT
-	hasClockRect   bool
+	mu              sync.Mutex
+	mainHwnd        uintptr
+	hookHandle      uintptr
+	hookProc        uintptr
+	takeoverEnabled bool
+	outsideDismiss  bool
+	takeoverFlag    int32
+	outsideFlag     int32
+	swallowingDown  bool
+	lastClockRect   RECT
+	hasClockRect    bool
 }
 
 var activeHook *TaskbarHook
@@ -29,10 +34,9 @@ func NewTaskbarHook(mainHwnd uintptr) *TaskbarHook {
 	return h
 }
 
-func (h *TaskbarHook) SetEnabled(enabled bool) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if enabled {
+func (h *TaskbarHook) syncHookLocked() {
+	need := h.takeoverEnabled || h.outsideDismiss
+	if need {
 		if h.hookHandle != 0 {
 			return
 		}
@@ -48,8 +52,40 @@ func (h *TaskbarHook) SetEnabled(enabled bool) {
 	}
 }
 
+func (h *TaskbarHook) SetEnabled(enabled bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.takeoverEnabled = enabled
+	if enabled {
+		atomic.StoreInt32(&h.takeoverFlag, 1)
+	} else {
+		atomic.StoreInt32(&h.takeoverFlag, 0)
+		h.swallowingDown = false
+	}
+	h.syncHookLocked()
+}
+
+func (h *TaskbarHook) SetOutsideDismiss(enabled bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.outsideDismiss = enabled
+	if enabled {
+		atomic.StoreInt32(&h.outsideFlag, 1)
+	} else {
+		atomic.StoreInt32(&h.outsideFlag, 0)
+	}
+	h.syncHookLocked()
+}
+
 func (h *TaskbarHook) Close() {
-	h.SetEnabled(false)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.takeoverEnabled = false
+	h.outsideDismiss = false
+	atomic.StoreInt32(&h.takeoverFlag, 0)
+	atomic.StoreInt32(&h.outsideFlag, 0)
+	h.swallowingDown = false
+	h.syncHookLocked()
 }
 
 func (h *TaskbarHook) LastClockRect() (RECT, bool) {
@@ -103,19 +139,32 @@ func lowLevelMouseProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 	if nCode >= 0 && h != nil && lParam != 0 {
 		switch wParam {
 		case WM_LBUTTONDOWN:
-			// Shift + Left-Click bypasses our calendar and opens native Windows calendar
-			if shift, _, _ := procGetAsyncKeyState.Call(VK_SHIFT); shift&0x8000 != 0 {
-				break
-			}
 			pt := readHookPoint(lParam)
-			if rect, ok := isTaskbarClockHit(pt); ok {
-				h.mu.Lock()
-				h.swallowingDown = true
-				h.lastClockRect = rect
-				h.hasClockRect = true
-				h.mu.Unlock()
-				_, _, _ = procPostMessageW.Call(h.mainHwnd, WM_APP_TOGGLE_CLOCK, 0, 0)
-				return 1 // swallow native clock click
+			if atomic.LoadInt32(&h.takeoverFlag) != 0 {
+				// Shift + Left-Click bypasses our calendar and opens native Windows calendar
+				if shift, _, _ := procGetAsyncKeyState.Call(VK_SHIFT); shift&0x8000 == 0 {
+					if rect, ok := isTaskbarClockHit(pt); ok {
+						h.mu.Lock()
+						h.swallowingDown = true
+						h.lastClockRect = rect
+						h.hasClockRect = true
+						h.mu.Unlock()
+						_, _, _ = procPostMessageW.Call(h.mainHwnd, WM_APP_TOGGLE_CLOCK, 0, 0)
+						return 1 // swallow native clock click
+					}
+				}
+			}
+			if atomic.LoadInt32(&h.outsideFlag) != 0 {
+				if winRect, ok := GetWindowRect(h.mainHwnd); ok && !IsPointInRect(pt, winRect) {
+					_, _, _ = procPostMessageW.Call(h.mainHwnd, WM_APP_HIDE_OUTSIDE, 0, 0)
+				}
+			}
+		case WM_RBUTTONDOWN, WM_MBUTTONDOWN:
+			if atomic.LoadInt32(&h.outsideFlag) != 0 {
+				pt := readHookPoint(lParam)
+				if winRect, ok := GetWindowRect(h.mainHwnd); ok && !IsPointInRect(pt, winRect) {
+					_, _, _ = procPostMessageW.Call(h.mainHwnd, WM_APP_HIDE_OUTSIDE, 0, 0)
+				}
 			}
 		case WM_LBUTTONUP:
 			h.mu.Lock()
@@ -127,11 +176,7 @@ func lowLevelMouseProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 			}
 		}
 	}
-	var handle uintptr
-	if h != nil {
-		handle = h.hookHandle
-	}
-	r, _, _ := procCallNextHookEx.Call(handle, uintptr(nCode), wParam, lParam)
+	r, _, _ := procCallNextHookEx.Call(0, uintptr(nCode), wParam, lParam)
 	return r
 }
 

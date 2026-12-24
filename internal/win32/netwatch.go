@@ -4,6 +4,7 @@ package win32
 
 import (
 	"sync"
+	"syscall"
 	"time"
 	"unsafe"
 
@@ -11,21 +12,42 @@ import (
 )
 
 var (
-	iphlpapi                 = windows.NewLazySystemDLL("iphlpapi.dll")
-	procNotifyAddrChange     = iphlpapi.NewProc("NotifyAddrChange")
-	procCancelIPChangeNotify = iphlpapi.NewProc("CancelIPChangeNotify")
+	iphlpapi                         = windows.NewLazySystemDLL("iphlpapi.dll")
+	procNotifyUnicastIpAddressChange = iphlpapi.NewProc("NotifyUnicastIpAddressChange")
+	procCancelMibChangeNotify2       = iphlpapi.NewProc("CancelMibChangeNotify2")
+
+	netWatchMu       sync.Mutex
+	netWatchNextID   uintptr
+	netWatchers      = make(map[uintptr]*NetworkWatcher)
+	netWatchCallback = syscall.NewCallback(unicastIPChangeCallback)
 )
 
-// NetworkWatcher listens for Windows IP address/interface changes using overlapped
-// NotifyAddrChange with zero polling overhead and debounces rapid bursts.
-type NetworkWatcher struct {
-	stopEvent windows.Handle
-	done      chan struct{}
-	stopOnce  sync.Once
+func unicastIPChangeCallback(callerCtx, _, _ uintptr) uintptr {
+	netWatchMu.Lock()
+	w := netWatchers[callerCtx]
+	netWatchMu.Unlock()
+	if w != nil {
+		w.schedule()
+	}
+	return 0
 }
 
-// StartNetworkWatcher starts monitoring network address changes on a background goroutine.
-// Returns nil safely if event creation or iphlpapi procs are unavailable.
+// NetworkWatcher listens for Windows IP address changes using
+// NotifyUnicastIpAddressChange with zero polling and debounces rapid bursts.
+type NetworkWatcher struct {
+	id           uintptr
+	notifyHandle uintptr
+	debounce     time.Duration
+	onChange     func()
+
+	timerMu  sync.Mutex
+	timer    *time.Timer
+	stopped  bool
+	stopOnce sync.Once
+}
+
+// StartNetworkWatcher starts monitoring unicast IP address changes.
+// Returns nil safely if iphlpapi procs are unavailable or registration fails.
 func StartNetworkWatcher(debounce time.Duration, onChange func()) *NetworkWatcher {
 	if onChange == nil {
 		return nil
@@ -33,109 +55,81 @@ func StartNetworkWatcher(debounce time.Duration, onChange func()) *NetworkWatche
 	if debounce <= 0 {
 		debounce = 2500 * time.Millisecond
 	}
-	if procNotifyAddrChange.Find() != nil || procCancelIPChangeNotify.Find() != nil {
-		return nil
-	}
-	stopEvent, err := windows.CreateEvent(nil, 1, 0, nil)
-	if err != nil {
-		return nil
-	}
-	netEvent, err := windows.CreateEvent(nil, 1, 0, nil)
-	if err != nil {
-		_ = windows.CloseHandle(stopEvent)
+	if procNotifyUnicastIpAddressChange.Find() != nil || procCancelMibChangeNotify2.Find() != nil {
 		return nil
 	}
 
+	netWatchMu.Lock()
+	netWatchNextID++
+	id := netWatchNextID
 	w := &NetworkWatcher{
-		stopEvent: stopEvent,
-		done:      make(chan struct{}),
+		id:       id,
+		debounce: debounce,
+		onChange: onChange,
 	}
+	netWatchers[id] = w
+	netWatchMu.Unlock()
 
-	go func() {
-		defer close(w.done)
-		defer windows.CloseHandle(netEvent)
-		defer windows.CloseHandle(stopEvent)
-
-		var timer *time.Timer
-		var timerMu sync.Mutex
-		stopped := false
-		stopTimer := func() {
-			timerMu.Lock()
-			stopped = true
-			if timer != nil {
-				timer.Stop()
-				timer = nil
-			}
-			timerMu.Unlock()
-		}
-		defer stopTimer()
-
-		schedule := func() {
-			timerMu.Lock()
-			defer timerMu.Unlock()
-			if stopped {
-				return
-			}
-			if timer != nil {
-				timer.Reset(debounce)
-				return
-			}
-			timer = time.AfterFunc(debounce, func() {
-				timerMu.Lock()
-				if stopped {
-					timerMu.Unlock()
-					return
-				}
-				timer = nil
-				timerMu.Unlock()
-				onChange()
-			})
-		}
-
-		handles := []windows.Handle{stopEvent, netEvent}
-		for {
-			_ = windows.ResetEvent(netEvent)
-			var handle uintptr
-			var ov windows.Overlapped
-			ov.HEvent = netEvent
-
-			ret, _, _ := procNotifyAddrChange.Call(
-				uintptr(unsafe.Pointer(&handle)),
-				uintptr(unsafe.Pointer(&ov)),
-			)
-			if ret != 0 && ret != uintptr(windows.ERROR_IO_PENDING) {
-				// Back off briefly unless stopped
-				ev, _ := windows.WaitForSingleObject(stopEvent, 2000)
-				if ev == windows.WAIT_OBJECT_0 {
-					return
-				}
-				continue
-			}
-
-			ev, err := windows.WaitForMultipleObjects(handles, false, windows.INFINITE)
-			if err != nil || ev == windows.WAIT_OBJECT_0 {
-				_, _, _ = procCancelIPChangeNotify.Call(uintptr(unsafe.Pointer(&ov)))
-				return
-			}
-			if ev == windows.WAIT_OBJECT_0+1 {
-				schedule()
-			}
-		}
-	}()
-
+	var notifyHandle uintptr
+	ret, _, _ := procNotifyUnicastIpAddressChange.Call(
+		0, // AF_UNSPEC (IPv4 + IPv6)
+		netWatchCallback,
+		w.id,
+		0, // InitialNotification = FALSE
+		uintptr(unsafe.Pointer(&notifyHandle)),
+	)
+	if ret != 0 || notifyHandle == 0 {
+		netWatchMu.Lock()
+		delete(netWatchers, w.id)
+		netWatchMu.Unlock()
+		return nil
+	}
+	w.notifyHandle = notifyHandle
 	return w
 }
 
-// Close cancels the pending NotifyAddrChange wait and exits the watcher goroutine.
+func (w *NetworkWatcher) schedule() {
+	w.timerMu.Lock()
+	defer w.timerMu.Unlock()
+	if w.stopped {
+		return
+	}
+	if w.timer != nil {
+		w.timer.Reset(w.debounce)
+		return
+	}
+	w.timer = time.AfterFunc(w.debounce, func() {
+		w.timerMu.Lock()
+		if w.stopped {
+			w.timerMu.Unlock()
+			return
+		}
+		w.timer = nil
+		w.timerMu.Unlock()
+		w.onChange()
+	})
+}
+
+// Close cancels the registered IP change notification and stops pending timers.
 func (w *NetworkWatcher) Close() {
 	if w == nil {
 		return
 	}
 	w.stopOnce.Do(func() {
-		_ = windows.SetEvent(w.stopEvent)
-		select {
-		case <-w.done:
-		case <-time.After(1 * time.Second):
+		w.timerMu.Lock()
+		w.stopped = true
+		if w.timer != nil {
+			w.timer.Stop()
+			w.timer = nil
+		}
+		w.timerMu.Unlock()
+
+		netWatchMu.Lock()
+		delete(netWatchers, w.id)
+		netWatchMu.Unlock()
+
+		if w.notifyHandle != 0 {
+			_, _, _ = procCancelMibChangeNotify2.Call(w.notifyHandle)
 		}
 	})
 }

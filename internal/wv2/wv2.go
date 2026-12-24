@@ -292,6 +292,11 @@ type accelHandler struct {
 	wv   *WebView
 }
 
+type lostFocusHandler struct {
+	vtbl *genericHandlerVtbl
+	wv   *WebView
+}
+
 type suspendCompletedHandler struct {
 	vtbl *genericHandlerVtbl
 	wv   *WebView
@@ -314,6 +319,14 @@ var (
 		},
 		Invoke: comProc(windows.NewCallback(accelInvoke)),
 	}
+	lostFocusHandlerVtbl = genericHandlerVtbl{
+		iUnknownVtbl: iUnknownVtbl{
+			QueryInterface: comProc(windows.NewCallback(func(_, _, _ uintptr) uintptr { return 0 })),
+			AddRef:         comProc(windows.NewCallback(func(_ uintptr) uintptr { return 1 })),
+			Release:        comProc(windows.NewCallback(func(_ uintptr) uintptr { return 1 })),
+		},
+		Invoke: comProc(windows.NewCallback(lostFocusInvoke)),
+	}
 	suspendHandlerVtbl = genericHandlerVtbl{
 		iUnknownVtbl: iUnknownVtbl{
 			QueryInterface: comProc(windows.NewCallback(func(_, _, _ uintptr) uintptr { return 0 })),
@@ -330,6 +343,13 @@ func ctrlCompletedInvoke(this *ctrlCompletedHandler, res uintptr, ctrl *iCoreWeb
 
 func accelInvoke(this *accelHandler, _ uintptr, args *iCoreWebView2AccelArgs) uintptr {
 	return this.wv.onAcceleratorKey(args)
+}
+
+func lostFocusInvoke(this *lostFocusHandler, _, _ uintptr) uintptr {
+	if this != nil && this.wv != nil && this.wv.OnLostFocus != nil {
+		this.wv.OnLostFocus()
+	}
+	return 0
 }
 
 func suspendCompletedInvoke(this *suspendCompletedHandler, errCode uintptr, isSuccessful uintptr) uintptr {
@@ -380,15 +400,17 @@ type WebView struct {
 	controller3    *iCoreWebView2Controller
 	webview        *iCoreWebView2
 	webview3       *iCoreWebView2_3
-	ctrlHandler    *ctrlCompletedHandler
-	accelHandler   *accelHandler
-	suspendHandler *suspendCompletedHandler
-	inited         uint32
-	suspended      uint32
-	initErr        error
-	shuttingDown   bool
+	ctrlHandler      *ctrlCompletedHandler
+	accelHandler     *accelHandler
+	lostFocusHandler *lostFocusHandler
+	suspendHandler   *suspendCompletedHandler
+	inited           uint32
+	suspended        uint32
+	initErr          error
+	shuttingDown     bool
 
 	AcceleratorKeyCallback func(vk uint) bool
+	OnLostFocus            func()
 	OnSuspendCompleted     func(ok bool)
 }
 
@@ -396,6 +418,7 @@ func New() *WebView {
 	wv := &WebView{}
 	wv.ctrlHandler = &ctrlCompletedHandler{vtbl: &ctrlHandlerVtbl, wv: wv}
 	wv.accelHandler = &accelHandler{vtbl: &accelHandlerVtbl, wv: wv}
+	wv.lostFocusHandler = &lostFocusHandler{vtbl: &lostFocusHandlerVtbl, wv: wv}
 	wv.suspendHandler = &suspendCompletedHandler{vtbl: &suspendHandlerVtbl, wv: wv}
 	return wv
 }
@@ -461,6 +484,8 @@ func (w *WebView) onControllerCompleted(res uintptr, ctrl *iCoreWebView2Controll
 
 	var tok eventRegistrationToken
 	_, _, _ = ctrl.vtbl.AddAcceleratorKeyPressed.call(uintptr(unsafe.Pointer(ctrl)), uintptr(unsafe.Pointer(w.accelHandler)), uintptr(unsafe.Pointer(&tok)))
+	var lostTok eventRegistrationToken
+	_, _, _ = ctrl.vtbl.AddLostFocus.call(uintptr(unsafe.Pointer(ctrl)), uintptr(unsafe.Pointer(w.lostFocusHandler)), uintptr(unsafe.Pointer(&lostTok)))
 
 	atomic.StoreUint32(&w.inited, 1)
 	return 0

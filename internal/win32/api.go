@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"syscall"
 	"unsafe"
 
@@ -41,7 +42,9 @@ const (
 	WM_APP            = 0x8000
 	WM_LBUTTONDOWN    = 0x0201
 	WM_LBUTTONUP      = 0x0202
+	WM_RBUTTONDOWN    = 0x0204
 	WM_RBUTTONUP      = 0x0205
+	WM_MBUTTONDOWN    = 0x0207
 	WM_CONTEXTMENU    = 0x007B
 	WM_LBUTTONDBLCLK  = 0x0203
 
@@ -57,6 +60,7 @@ const (
 	WM_APP_QUIT          = WM_APP + 9
 	WM_APP_RESTORE_FOCUS = WM_APP + 10
 	WM_APP_SUSPEND_WV    = WM_APP + 11
+	WM_APP_HIDE_OUTSIDE  = WM_APP + 12
 
 	WA_INACTIVE = 0
 
@@ -379,23 +383,33 @@ func isTaskbarRootClass(cls string) bool {
 	return cls == "Shell_TrayWnd" || cls == "Shell_SecondaryTrayWnd"
 }
 
-func findClockInTaskbar(taskbarHwnd uintptr) (uintptr, RECT, bool) {
-	var found uintptr
-	var foundRect RECT
-	cb := syscall.NewCallback(func(h, _ uintptr) uintptr {
-		if isClockClass(GetClassName(h)) {
-			if vis, _, _ := procIsWindowVisible.Call(h); vis != 0 {
-				if r, ok := GetWindowRect(h); ok && r.Right > r.Left && r.Bottom > r.Top {
-					found = h
-					foundRect = r
-					return 0 // stop enumeration
-				}
+var (
+	clockEnumMu    sync.Mutex
+	clockEnumFound uintptr
+	clockEnumRect  RECT
+	clockEnumProc  = syscall.NewCallback(enumClockChildCallback)
+)
+
+func enumClockChildCallback(h, _ uintptr) uintptr {
+	if isClockClass(GetClassName(h)) {
+		if vis, _, _ := procIsWindowVisible.Call(h); vis != 0 {
+			if r, ok := GetWindowRect(h); ok && r.Right > r.Left && r.Bottom > r.Top {
+				clockEnumFound = h
+				clockEnumRect = r
+				return 0 // stop enumeration
 			}
 		}
-		return 1
-	})
-	_, _, _ = procEnumChildWindows.Call(taskbarHwnd, cb, 0)
-	return found, foundRect, found != 0
+	}
+	return 1
+}
+
+func findClockInTaskbar(taskbarHwnd uintptr) (uintptr, RECT, bool) {
+	clockEnumMu.Lock()
+	defer clockEnumMu.Unlock()
+	clockEnumFound = 0
+	clockEnumRect = RECT{}
+	_, _, _ = procEnumChildWindows.Call(taskbarHwnd, clockEnumProc, 0)
+	return clockEnumFound, clockEnumRect, clockEnumFound != 0
 }
 
 // FindPrimaryClockRect finds the primary taskbar clock RECT on Win10/Win11.
@@ -418,6 +432,27 @@ func PostShowExisting(hwnd uintptr) {
 	if hwnd != 0 {
 		_, _, _ = procPostMessageW.Call(hwnd, WM_APP_SHOW, 0, 0)
 	}
+}
+
+// IsForegroundOwnedBy reports whether the current foreground window belongs to hwnd or its child tree.
+func IsForegroundOwnedBy(hwnd uintptr) bool {
+	if hwnd == 0 {
+		return false
+	}
+	fg, _, _ := procGetForegroundWindow.Call()
+	if fg == 0 {
+		return false
+	}
+	if fg == hwnd {
+		return true
+	}
+	if ic, _, _ := procIsChild.Call(hwnd, fg); ic != 0 {
+		return true
+	}
+	if root, _, _ := procGetAncestor.Call(fg, GA_ROOT); root == hwnd {
+		return true
+	}
+	return false
 }
 
 func ForceForeground(hwnd uintptr) {

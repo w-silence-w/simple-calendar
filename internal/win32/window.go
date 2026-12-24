@@ -208,6 +208,15 @@ func (a *AppWindow) Run(serverURL, authToken string, startSilent bool) error {
 		}
 		return false
 	}
+	web.OnLostFocus = func() {
+		if a.quitting || a.currentSettings().Pinned || atomic.LoadInt32(&a.suppressAutoHide) > 0 {
+			return
+		}
+		if a.isVisible() && !IsForegroundOwnedBy(a.hwnd) {
+			a.hide()
+			a.lastDeactivateHide = time.Now()
+		}
+	}
 	web.OnSuspendCompleted = func(ok bool) {
 		if ok {
 			go TrimProcessMemory()
@@ -287,12 +296,19 @@ func (a *AppWindow) targetLogicalHeight() int32 {
 	return logicalHeightCollapsed
 }
 
+func (a *AppWindow) syncOutsideDismiss() {
+	if a.hook != nil {
+		a.hook.SetOutsideDismiss(!a.quitting && a.isVisible() && !a.currentSettings().Pinned)
+	}
+}
+
 func (a *AppWindow) applyRuntimeSettings() {
 	s := a.currentSettings()
 	ApplyBackdrop(a.hwnd, ResolveIsDark(s.Theme))
 	if a.hook != nil {
 		a.hook.SetEnabled(s.TakeoverTaskbarClock)
 	}
+	a.syncOutsideDismiss()
 	SetGlobalHotkey(a.hwnd, s.EnableHotkey)
 	// Keep autostart registry synced if toggled in settings
 	_ = SetAutostart(s.Autostart)
@@ -424,6 +440,7 @@ func (a *AppWindow) show(anchor RECT, hasAnchor bool) {
 		a.webview.Eval("window.__onPopupShown && window.__onPopupShown()")
 		a.drainUIEvents()
 	}
+	a.syncOutsideDismiss()
 }
 
 func (a *AppWindow) hide() {
@@ -437,6 +454,7 @@ func (a *AppWindow) hide() {
 	if a.webview != nil {
 		a.webview.Hide()
 	}
+	a.syncOutsideDismiss()
 	a.scheduleSuspend(3 * time.Second)
 }
 
@@ -446,7 +464,7 @@ func (a *AppWindow) toggle(fromClock bool) {
 		return
 	}
 	// Prevent tray-click double-bounce right after deactivation
-	if !fromClock && time.Since(a.lastDeactivateHide) < 250*time.Millisecond {
+	if !fromClock && time.Since(a.lastDeactivateHide) < 350*time.Millisecond {
 		return
 	}
 	var rect RECT
@@ -620,6 +638,13 @@ func wndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		}
 		return 0
 
+	case WM_APP_HIDE_OUTSIDE:
+		if a != nil && !a.currentSettings().Pinned && atomic.LoadInt32(&a.suppressAutoHide) == 0 && a.isVisible() {
+			a.hide()
+			a.lastDeactivateHide = time.Now()
+		}
+		return 0
+
 	case WM_APP_APPLY_SETTING:
 		if a != nil {
 			a.applyRuntimeSettings()
@@ -659,6 +684,7 @@ func wndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 			if a.webview != nil {
 				a.webview.Focus()
 			}
+			a.syncOutsideDismiss()
 		}
 		return 0
 

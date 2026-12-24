@@ -114,7 +114,12 @@ func GridRange(year, month int) (time.Time, time.Time) {
 	// Monday = 0 .. Sunday = 6
 	offset := (int(first.Weekday()) + 6) % 7
 	start := first.AddDate(0, 0, -offset)
-	end := start.AddDate(0, 0, 41)
+	daysInMonth := first.AddDate(0, 1, -1).Day()
+	totalCells := ((offset + daysInMonth + 6) / 7) * 7
+	if totalCells < 35 {
+		totalCells = 35
+	}
+	end := start.AddDate(0, 0, totalCells-1)
 	return start, end
 }
 
@@ -221,8 +226,7 @@ func BuildMonth(
 	todayStr := today.Format("2006-01-02")
 
 	days := make([]DayView, 0, 42)
-	for i := 0; i < 42; i++ {
-		cur := start.AddDate(0, 0, i)
+	for cur := start; !cur.After(end); cur = cur.AddDate(0, 0, 1) {
 		dv := BuildDayInfo(cur, todayStr, holidays)
 		dv.InMonth = cur.Year() == year && int(cur.Month()) == month
 		if eventsByDate != nil {
