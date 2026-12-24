@@ -67,7 +67,7 @@
     clockTimer: null,
     update: null,
     updatePollTimer: null,
-    version: "1.6.3",
+    version: "1.6.4",
     selectedColor: SWATCH_COLORS[0],
     pickerYear: new Date().getFullYear(),
     pickerMode: "month",
@@ -252,6 +252,8 @@
     root.setProperty("--accent-soft", hslToRgba(hsl.h, sat, isLight ? mainL : 62, isLight ? 0.11 : 0.18));
     root.setProperty("--accent-text", hslToRgba(hsl.h, Math.min(90, sat + 4), textL));
     root.setProperty("--ambient-tint", hslToRgba(hsl.h, sat, 58, isLight ? 0.065 : 0.11));
+    root.setProperty("--accent-card-glow", hslToRgba(hsl.h, sat, isLight ? 58 : 62, isLight ? 0.13 : 0.18));
+    root.setProperty("--accent-card-border", hslToRgba(hsl.h, sat, isLight ? mainL : 65, isLight ? 0.19 : 0.24));
 
     const sysBtn = document.querySelector('#accentPicker .accent-swatch[data-accent="system"]');
     if (sysBtn) sysBtn.style.setProperty("--sw", sysHex);
@@ -483,7 +485,11 @@
     $("weatherPillStats").textContent = cardStats.join(" · ");
 
     // Popover details
-    $("wpIcon").innerHTML = weatherIconSVG(w.icon, 32);
+    const wpEl = $("weatherPopover");
+    const isWpHidden = wpEl.classList.contains("hidden");
+    wpEl.className = `popover weather-popover w-${iconKey}${isHot ? " w-hot" : ""}${isWpHidden ? " hidden" : ""}`;
+
+    $("wpIcon").innerHTML = weatherIconSVG(w.icon, 26);
     $("wpTemp").textContent = `${Math.round(w.temp)}°`;
     $("wpCity").textContent = w.province && w.province !== w.city ? `${w.province} · ${w.city}` : w.city;
     $("wpDesc").textContent = Number.isFinite(w.feelsLike)
@@ -498,11 +504,33 @@
       wpAqi.className = "aqi-badge hidden";
     }
 
-    const stats = [`湿度 ${w.humidity}%`];
-    if (w.windDir && w.windPower) stats.push(`${w.windDir} ${w.windPower}级`);
-    else if (w.windSpeed) stats.push(`风速 ${Math.round(w.windSpeed)} km/h`);
-    if (w.pm25 > 0) stats.push(`PM2.5 ${w.pm25}`);
-    $("wpStats").textContent = stats.join(" · ");
+    const windLabel = (w.windDir && w.windPower) ? w.windDir : "风速";
+    const windVal = (w.windDir && w.windPower) ? `${w.windPower}级` : (w.windSpeed ? `${Math.round(w.windSpeed)} km/h` : "--");
+    const thirdTile = w.pm25 > 0
+      ? {
+          icon: `<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9.5 4.5A2.5 2.5 0 1 1 12 7H3M17.5 8.5A2.5 2.5 0 1 1 20 11H3M14.5 19.5A2.5 2.5 0 1 0 17 17H3"/></svg>`,
+          label: "PM2.5",
+          val: `${w.pm25}`,
+        }
+      : {
+          icon: `<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0Z"/></svg>`,
+          label: "今日温差",
+          val: todayForecast ? `${Math.round(todayForecast.tempMin)}° - ${Math.round(todayForecast.tempMax)}°` : "--",
+        };
+    $("wpStats").innerHTML = `
+      <div class="wp-stat-tile">
+        <span class="wp-stat-head"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>湿度</span>
+        <span class="wp-stat-val">${w.humidity}%</span>
+      </div>
+      <div class="wp-stat-tile">
+        <span class="wp-stat-head"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2M9.6 4.6A2 2 0 1 1 11 8H2M12.6 19.4A2 2 0 1 0 14 16H2"/></svg>${escapeHtml(windLabel)}</span>
+        <span class="wp-stat-val">${escapeHtml(windVal)}</span>
+      </div>
+      <div class="wp-stat-tile">
+        <span class="wp-stat-head">${thirdTile.icon}${escapeHtml(thirdTile.label)}</span>
+        <span class="wp-stat-val">${escapeHtml(thirdTile.val)}</span>
+      </div>
+    `;
 
     const sunBox = $("wpSun");
     if (sunBox) {
@@ -515,19 +543,57 @@
       }
     }
 
+    const aqiLevelFromItem = (item) => {
+      if (item.aqi > 0) {
+        if (item.aqi <= 50) return 1;
+        if (item.aqi <= 100) return 2;
+        if (item.aqi <= 150) return 3;
+        if (item.aqi <= 200) return 4;
+        if (item.aqi <= 300) return 5;
+        return 6;
+      }
+      const n = String(item.aqiName || "");
+      if (n.includes("优")) return 1;
+      if (n.includes("良")) return 2;
+      if (n.includes("轻")) return 3;
+      if (n.includes("中")) return 4;
+      if (n.includes("重")) return 5;
+      if (n.includes("严")) return 6;
+      return 0;
+    };
+
     const dailyBox = $("wpDaily");
     dailyBox.innerHTML = "";
-    (w.daily || []).forEach((item, idx) => {
+    const dailyList = w.daily || [];
+    let minAll = Infinity, maxAll = -Infinity;
+    for (const item of dailyList) {
+      const lo = Number(item.tempMin);
+      const hi = Number(item.tempMax);
+      if (Number.isFinite(lo) && lo < minAll) minAll = lo;
+      if (Number.isFinite(hi) && hi > maxAll) maxAll = hi;
+    }
+    const span = Number.isFinite(minAll) && Number.isFinite(maxAll) ? Math.max(1, maxAll - minAll) : 1;
+
+    dailyList.forEach((item, idx) => {
       const dt = parseDateStr(item.date);
       const wkMap = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
       const label = idx === 0 ? "今天" : idx === 1 ? "明天" : wkMap[dt.getDay()];
       const el = document.createElement("div");
-      el.className = "wp-day";
-      const aqiTiny = item.aqiName ? `<span style="font-size:9.5px;color:var(--text-3);">${escapeHtml(aqiShortName(item.aqiName))}</span>` : "";
+      el.className = `wp-day${idx === 0 ? " is-today" : ""}`;
+      const lo = Math.round(item.tempMin);
+      const hi = Math.round(item.tempMax);
+      const barLeft = Number.isFinite(minAll) ? ((item.tempMin - minAll) / span) * 100 : 0;
+      const barWidth = Number.isFinite(minAll) ? Math.max(18, ((item.tempMax - item.tempMin) / span) * 100) : 100;
+      const clampedLeft = Math.max(0, Math.min(100 - barWidth, barLeft));
+      const lvl = aqiLevelFromItem(item);
+      const aqiTiny = item.aqiName
+        ? `<span class="wp-day-aqi${lvl > 0 ? ` aqi-${lvl}` : ""}">${escapeHtml(aqiShortName(item.aqiName))}</span>`
+        : "";
       el.innerHTML = `
         <span class="wp-day-name">${label}</span>
-        <span>${weatherIconSVG(item.icon, 18)}</span>
-        <span class="wp-day-temp"><span class="wp-day-min">${Math.round(item.tempMin)}°</span><span class="wp-day-sep"> - </span>${Math.round(item.tempMax)}°</span>
+        <span>${weatherIconSVG(item.icon, 20)}</span>
+        <span class="wp-day-temp"><span class="wp-day-min">${lo}°</span><span class="wp-day-sep"> - </span>${hi}°</span>
+        <div class="wp-temp-bar" aria-hidden="true"><div class="wp-temp-fill" style="left:${clampedLeft.toFixed(1)}%;width:${barWidth.toFixed(1)}%"></div></div>
         ${aqiTiny}
       `;
       dailyBox.appendChild(el);
@@ -726,15 +792,20 @@
     }
   }
 
+  function setCardClass(el, cls) {
+    if (el.className !== cls) el.className = cls;
+  }
+
   function setCdBadge(text, tone) {
     const el = $("cdBadge");
     if (!text) {
-      el.className = "cd-pill hidden";
-      el.textContent = "";
+      if (el.className !== "cd-pill hidden") el.className = "cd-pill hidden";
+      if (el.textContent !== "") el.textContent = "";
       return;
     }
-    el.className = `cd-pill ${tone || "tone-custom"}`;
-    el.textContent = text;
+    const nextCls = `cd-pill ${tone || "tone-custom"}`;
+    if (el.className !== nextCls) el.className = nextCls;
+    if (el.textContent !== text) el.textContent = text;
   }
 
   function setCdIcon(iconEl, kind) {
@@ -775,24 +846,27 @@
       if (endSec <= startSec) endSec = startSec + 3600;
       const ws = wt.workStart || "09:00";
       const we = wt.workEnd || "18:00";
+      const todayMakeup = !!(state.countdown && state.countdown.nextWorkdayNote && state.countdown.nextWorkdayNote.startsWith("今日"));
 
       if (nowSec < startSec) {
         // Never show "距上班" before work hours
-        card.className = "dash-card countdown-card";
+        setCardClass(card, todayMakeup ? "dash-card countdown-card cd-makeup" : "dash-card countdown-card cd-working");
         setCdIcon(iconEl, "work");
         cdMainValue.textContent = ws;
         cdMainLabel.textContent = "开始工作";
         subEl.textContent = `${we} 下班`;
-        setCdBadge("工作日", "tone-work");
+        setCdBadge(todayMakeup ? "调休" : "工作日", todayMakeup ? "tone-warn" : "tone-work");
         progWrap.classList.add("hidden");
         return;
       }
 
       if (nowSec < endSec) {
+        const remSec = endSec - nowSec;
+        const isSoon = remSec <= 1800;
         const pct = Math.min(100, Math.max(0, ((nowSec - startSec) / (endSec - startSec)) * 100));
-        card.className = "dash-card countdown-card";
-        setCdIcon(iconEl, "work");
-        cdMainValue.textContent = formatHMS(endSec - nowSec);
+        setCardClass(card, isSoon ? "dash-card countdown-card cd-soon" : (todayMakeup ? "dash-card countdown-card cd-makeup" : "dash-card countdown-card cd-working"));
+        setCdIcon(iconEl, isSoon ? "offwork" : "work");
+        cdMainValue.textContent = formatHMS(remSec);
         cdMainLabel.textContent = "后下班";
         progBar.style.width = `${pct.toFixed(1)}%`;
         progWrap.classList.remove("hidden");
@@ -801,12 +875,12 @@
           setCdBadge("调休", "tone-warn");
         } else {
           subEl.textContent = `今日 ${ws}–${we}`;
-          setCdBadge(`${Math.round(pct)}%`, "tone-work");
+          setCdBadge(`${Math.round(pct)}%`, isSoon ? "tone-rest" : "tone-work");
         }
         return;
       }
 
-      card.className = "dash-card countdown-card cd-offwork";
+      setCardClass(card, "dash-card countdown-card cd-offwork");
       setCdIcon(iconEl, "offwork");
       cdMainValue.textContent = "已下班";
       cdMainLabel.textContent = "自由时间";
@@ -818,7 +892,7 @@
 
     // Rest day or statutory holiday
     progWrap.classList.add("hidden");
-    card.className = "dash-card countdown-card cd-offwork";
+    setCardClass(card, "dash-card countdown-card cd-offwork");
     setCdIcon(iconEl, "offwork");
     cdMainValue.textContent = "休息日";
     cdMainLabel.textContent = wt.reason || "今日休息";
@@ -1299,28 +1373,14 @@
       lbl.textContent = d.label;
       btn.appendChild(lbl);
 
-      const hasEv = Array.isArray(d.events) && d.events.length > 0;
-      const hasActiveTodo = Array.isArray(d.todos) && d.todos.some((t) => !t.done);
-      if (hasEv || hasActiveTodo) {
-        const dots = document.createElement("span");
-        dots.className = "day-dots";
-        const colorsSeen = new Set();
-        if (hasEv) {
-          for (const ev of d.events) {
-            if (colorsSeen.size >= 3 || colorsSeen.has(ev.color)) continue;
-            colorsSeen.add(ev.color);
-            const dot = document.createElement("span");
-            dot.className = "dot";
-            dot.style.background = ev.color || "var(--accent)";
-            dots.appendChild(dot);
-          }
-        }
-        if (hasActiveTodo) {
-          const td = document.createElement("span");
-          td.className = "dot dot-todo";
-          dots.appendChild(td);
-        }
-        btn.appendChild(dots);
+      const evCount = Array.isArray(d.events) ? d.events.length : 0;
+      const activeTodoCount = Array.isArray(d.todos) ? d.todos.filter((t) => !t.done).length : 0;
+      const totalItems = evCount + activeTodoCount;
+      if (totalItems > 0) {
+        const countBadge = document.createElement("span");
+        countBadge.className = "day-count-badge";
+        countBadge.textContent = totalItems > 9 ? "9+" : String(totalItems);
+        btn.appendChild(countBadge);
       }
 
       btn.addEventListener("click", () => selectDate(d.date, !d.inMonth));
@@ -1863,7 +1923,7 @@
     state.weather = data.weather || null;
     state.timeSync = data.timeSync || null;
     state.update = data.update || null;
-    state.version = data.version || "1.6.3";
+    state.version = data.version || "1.6.4";
     $("appVersion").textContent = `v${state.version}`;
     renderSettingsControls();
     renderSubscriptions();
