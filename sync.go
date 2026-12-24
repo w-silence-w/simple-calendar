@@ -31,16 +31,19 @@ func nextRetryDelay(fails int) time.Duration {
 }
 
 type syncCoordinator struct {
-	st            *store.Store
-	holidays      *calendar.HolidayService
-	icsMgr        *ics.Manager
-	weatherSvc    *weather.Service
-	timeSvc       *timesync.Service
-	updaterSvc    *updater.Service
-	notifyUI      func(string)
-	updateDayIcon func(int)
+	st              *store.Store
+	holidays        *calendar.HolidayService
+	icsMgr          *ics.Manager
+	weatherSvc      *weather.Service
+	timeSvc         *timesync.Service
+	updaterSvc      *updater.Service
+	notifyUI        func(string)
+	updateDayIcon   func(int)
+	isWindowVisible func() bool
+	requestQuit     func()
 
 	mu            sync.Mutex
+	commitTimer   *time.Timer
 	lastDate      string
 	weatherOK     bool
 	holidaysOK    bool
@@ -73,17 +76,21 @@ func newSyncCoordinator(
 	updaterSvc *updater.Service,
 	notifyUI func(string),
 	updateDayIcon func(int),
+	isWindowVisible func() bool,
+	requestQuit func(),
 ) *syncCoordinator {
 	return &syncCoordinator{
-		st:            st,
-		holidays:      holidays,
-		icsMgr:        icsMgr,
-		weatherSvc:    weatherSvc,
-		timeSvc:       timeSvc,
-		updaterSvc:    updaterSvc,
-		notifyUI:      notifyUI,
-		updateDayIcon: updateDayIcon,
-		lastDate:      time.Now().Format("2006-01-02"),
+		st:              st,
+		holidays:        holidays,
+		icsMgr:          icsMgr,
+		weatherSvc:      weatherSvc,
+		timeSvc:         timeSvc,
+		updaterSvc:      updaterSvc,
+		notifyUI:        notifyUI,
+		updateDayIcon:   updateDayIcon,
+		isWindowVisible: isWindowVisible,
+		requestQuit:     requestQuit,
+		lastDate:        time.Now().Format("2006-01-02"),
 	}
 }
 
@@ -186,6 +193,7 @@ func (c *syncCoordinator) Tick(now time.Time) {
 	if runUpdate {
 		c.launchUpdateCheck()
 	}
+	c.tryAutoUpdate()
 }
 
 func (c *syncCoordinator) launchWeather() {
@@ -352,8 +360,52 @@ func (c *syncCoordinator) launchUpdateCheck() {
 		}
 		c.mu.Unlock()
 
-		if err == nil && st.HasUpdate && c.notifyUI != nil {
-			c.notifyUI("update_status")
+		if err == nil && st.HasUpdate {
+			if c.notifyUI != nil {
+				c.notifyUI("update_status")
+			}
+			c.tryAutoUpdate()
 		}
 	}()
+}
+
+func (c *syncCoordinator) OnWindowHidden() {
+	c.scheduleSilentCommit(1500 * time.Millisecond)
+}
+
+func (c *syncCoordinator) scheduleSilentCommit(delay time.Duration) {
+	if c.updaterSvc == nil || !c.st.GetSettings().AutoUpdate || !c.updaterSvc.IsReady() {
+		return
+	}
+	c.mu.Lock()
+	if c.commitTimer != nil {
+		c.commitTimer.Stop()
+	}
+	c.commitTimer = time.AfterFunc(delay, func() {
+		if c.updaterSvc == nil || !c.st.GetSettings().AutoUpdate || !c.updaterSvc.IsReady() {
+			return
+		}
+		if c.isWindowVisible != nil && c.isWindowVisible() {
+			return
+		}
+		_, _ = c.updaterSvc.CommitStaged(true, c.requestQuit)
+	})
+	c.mu.Unlock()
+}
+
+func (c *syncCoordinator) tryAutoUpdate() {
+	if c.updaterSvc == nil || !c.st.GetSettings().AutoUpdate {
+		return
+	}
+	if c.updaterSvc.IsReady() {
+		if c.isWindowVisible == nil || !c.isWindowVisible() {
+			c.scheduleSilentCommit(1500 * time.Millisecond)
+		}
+		return
+	}
+	if c.updaterSvc.CanAutoStage() {
+		c.updaterSvc.StartStage(func() {
+			c.scheduleSilentCommit(1500 * time.Millisecond)
+		})
+	}
 }

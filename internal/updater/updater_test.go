@@ -31,6 +31,8 @@ func TestCompareVersions(t *testing.T) {
 		{"1.6.0-beta.1", "1.6.0", -1},
 		{"1.6.0", "1.6.0-rc.1", 1},
 		{"1.6", "1.6.0", 0},
+		{"1.6.8", "1.6.8.1", -1},
+		{"1.6.8.1", "1.6.9", -1},
 		{"2.0.0", "1.99.99", 1},
 	}
 	for _, tc := range cases {
@@ -191,8 +193,8 @@ func TestApplyUpdateSuccessAndRollback(t *testing.T) {
 	svc1.allowAnyHost = true
 	svc1.minExeSize = 100
 	svc1.exePathFn = func() (string, error) { return exe1, nil }
-	svc1.launchFn = func(path string, oldPID int) error {
-		launched = (path == exe1 && oldPID == os.Getpid())
+	svc1.launchFn = func(path string, oldPID int, silent bool) error {
+		launched = (path == exe1 && oldPID == os.Getpid() && !silent)
 		return nil
 	}
 	if _, err := svc1.Check(context.Background(), true); err != nil {
@@ -232,7 +234,7 @@ func TestApplyUpdateSuccessAndRollback(t *testing.T) {
 	svc2.minExeSize = 100
 	svc2.exePathFn = func() (string, error) { return exe2, nil }
 	svc2.sha256File = netutil.SHA256File
-	svc2.launchFn = func(_ string, _ int) error { t.Fatal("should not launch on bad hash"); return nil }
+	svc2.launchFn = func(_ string, _ int, _ bool) error { t.Fatal("should not launch on bad hash"); return nil }
 	_, _ = svc2.Check(context.Background(), true)
 	_, _ = svc2.StartApply(nil)
 	st = waitFinalState(t, svc2)
@@ -259,7 +261,7 @@ func TestApplyUpdateSuccessAndRollback(t *testing.T) {
 	svc3.allowAnyHost = true
 	svc3.minExeSize = 100
 	svc3.exePathFn = func() (string, error) { return exe3, nil }
-	svc3.launchFn = func(_ string, _ int) error { return errors.New("boom") }
+	svc3.launchFn = func(_ string, _ int, _ bool) error { return errors.New("boom") }
 	_, _ = svc3.Check(context.Background(), true)
 	_, _ = svc3.StartApply(nil)
 	st = waitFinalState(t, svc3)
@@ -270,4 +272,136 @@ func TestApplyUpdateSuccessAndRollback(t *testing.T) {
 	if !bytes.Equal(afterRollback, oldBytes) {
 		t.Fatal("expected original exe3 rolled back on launch failure")
 	}
+}
+
+func TestStageAndCommitSilent(t *testing.T) {
+	oldBytes := append([]byte("MZ"), bytes.Repeat([]byte("OLD"), 200)...)
+	newBytes := append([]byte("MZ"), bytes.Repeat([]byte("NEW"), 500)...)
+	sum := sha256.Sum256(newBytes)
+	goodHash := hex.EncodeToString(sum[:])
+
+	var servedSums string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api":
+			b, _ := json.Marshal(ghRelease{
+				TagName: "v1.6.9",
+				HTMLURL: "https://github.com/w-silence-w/simple-calendar/releases/tag/v1.6.9",
+				Assets: []ghAsset{
+					{Name: DefaultAssetName, Size: int64(len(newBytes)), BrowserDownloadURL: "http://" + r.Host + "/app.exe"},
+					{Name: ChecksumAssetName, Size: int64(len(servedSums)), BrowserDownloadURL: "http://" + r.Host + "/sums.txt"},
+				},
+			})
+			_, _ = w.Write(b)
+		case "/app.exe":
+			_, _ = w.Write(newBytes)
+		case "/sums.txt":
+			_, _ = w.Write([]byte(servedSums))
+		}
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "简单日历.exe")
+	if err := os.WriteFile(exe, oldBytes, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	servedSums = goodHash + "  " + DefaultAssetName + "\n"
+
+	readyCh := make(chan struct{}, 1)
+	quitCh := make(chan struct{}, 1)
+	gotSilent := false
+	svc := NewService("1.6.8", nil)
+	svc.apiURL = srv.URL + "/api"
+	svc.allowAnyHost = true
+	svc.minExeSize = 100
+	svc.exePathFn = func() (string, error) { return exe, nil }
+	svc.launchFn = func(path string, oldPID int, silent bool) error {
+		gotSilent = (path == exe && oldPID == os.Getpid() && silent)
+		return nil
+	}
+
+	if _, err := svc.Check(context.Background(), false); err != nil {
+		t.Fatalf("Check failed: %v", err)
+	}
+	if !svc.CanAutoStage() {
+		t.Fatal("expected CanAutoStage() to be true")
+	}
+	if _, ok := svc.StartStage(func() { readyCh <- struct{}{} }); !ok {
+		t.Fatal("expected StartStage to succeed")
+	}
+	select {
+	case <-readyCh:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for stage ready")
+	}
+	if !svc.IsReady() {
+		t.Fatalf("expected IsReady() true, state=%s", svc.Status().State)
+	}
+	if _, err := svc.CommitStaged(true, func() { quitCh <- struct{}{} }); err != nil {
+		t.Fatalf("CommitStaged failed: %v", err)
+	}
+	if !gotSilent {
+		t.Fatal("expected launchFn called with silent=true")
+	}
+	select {
+	case <-quitCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected onQuit called")
+	}
+	after, _ := os.ReadFile(exe)
+	if !bytes.Equal(after, newBytes) {
+		t.Fatal("expected exe replaced with staged newBytes")
+	}
+}
+
+func TestStageFailureFallsBackSilently(t *testing.T) {
+	oldBytes := append([]byte("MZ"), bytes.Repeat([]byte("OLD"), 200)...)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api":
+			b, _ := json.Marshal(ghRelease{
+				TagName: "v1.6.9",
+				HTMLURL: "https://github.com/w-silence-w/simple-calendar/releases/tag/v1.6.9",
+				Assets: []ghAsset{
+					{Name: DefaultAssetName, Size: 500, BrowserDownloadURL: "http://" + r.Host + "/app.exe"},
+				},
+			})
+			_, _ = w.Write(b)
+		case "/app.exe":
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "简单日历.exe")
+	if err := os.WriteFile(exe, oldBytes, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	svc := NewService("1.6.8", nil)
+	svc.apiURL = srv.URL + "/api"
+	svc.allowAnyHost = true
+	svc.minExeSize = 100
+	svc.exePathFn = func() (string, error) { return exe, nil }
+	_, _ = svc.Check(context.Background(), false)
+	if _, ok := svc.StartStage(nil); !ok {
+		t.Fatal("expected StartStage to start")
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		st := svc.Status()
+		if st.State == "available" {
+			if st.Error != "" {
+				t.Fatalf("expected silent fallback with empty error, got %q", st.Error)
+			}
+			if svc.CanAutoStage() {
+				t.Fatal("expected autoFailedVer to prevent retry loop on same version")
+			}
+			return
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for silent fallback, got state=%s", svc.Status().State)
 }

@@ -175,6 +175,14 @@ func main() {
 				appWin.PostUpdateDayIcon(day)
 			}
 		},
+		func() bool {
+			return appWin != nil && appWin.IsVisible()
+		},
+		func() {
+			if appWin != nil {
+				appWin.PostQuit()
+			}
+		},
 	)
 
 	apiSrv, err := server.New(st, holidays, icsMgr, weatherSvc, timeSvc, ui.FS, server.Callbacks{
@@ -249,6 +257,7 @@ func main() {
 		SaveSettings:   st.UpdateSettings,
 		OnManualSync:   func() { coord.TriggerAll(true) },
 		OnSystemResume: coord.OnResume,
+		OnWindowHidden: coord.OnWindowHidden,
 		OnCleanShutdown: func() {
 			if netWatcher != nil {
 				netWatcher.Close()

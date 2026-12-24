@@ -39,6 +39,7 @@
       weatherEnabled: true,
       dashOrder: "weather_first",
       workCardStyle: "classic",
+      workTimeFormat: "cn",
       weatherProvince: "",
       weatherCity: "",
       weatherCounty: "",
@@ -52,6 +53,7 @@
       workCustomRestDays: [6, 7],
       workRespectHolidays: true,
       autoTimeSync: false,
+      autoUpdate: true,
     },
     workToday: null,
     countdown: null,
@@ -90,7 +92,7 @@
     clockTimer: null,
     update: null,
     updatePollTimer: null,
-    version: "1.6.8",
+    version: "1.6.9",
     selectedColor: SWATCH_COLORS[0],
     pickerYear: new Date().getFullYear(),
     pickerMode: "month",
@@ -914,13 +916,13 @@
       const safeName = escapeHtml(it.name);
       let body = "";
       if (it.inHoliday) {
-        body = `<span class="cal-cd-name" style="color:${color}">${safeName}</span> <span class="cal-cd-days" style="color:${color}">${it.days}/${it.total}</span>`;
+        body = `<span class="cal-cd-name" style="color:${color}">${safeName}</span> <span class="cal-cd-days">${it.days}/${it.total}</span>`;
         tips.push(`${it.name}假期 第 ${it.days}/${it.total} 天`);
       } else if (it.isToday) {
-        body = `<span class="cal-cd-name" style="color:${color}">${safeName}</span> <span class="cal-cd-days" style="color:${color}">今天</span>`;
+        body = `<span class="cal-cd-name" style="color:${color}">${safeName}</span> <span class="cal-cd-days">今天</span>`;
         tips.push(`${it.name} 就是今天`);
       } else {
-        body = `距<span class="cal-cd-name" style="color:${color}">${safeName}</span>还有<span class="cal-cd-days" style="color:${color}">${it.days}</span>天`;
+        body = `距<span class="cal-cd-name" style="color:${color}">${safeName}</span>还有<span class="cal-cd-days">${it.days}</span>天`;
         tips.push(`距 ${it.name} 还有 ${it.days} 天`);
       }
       return `<span class="hcd-row"><span class="cal-cd-dot" style="background:${color}"></span><span class="hcd-text">${body}</span></span>`;
@@ -958,11 +960,14 @@
   }
 
   function cdIconSVG(kind) {
+    const hourglassSVG = (anim) => `<svg class="cd-hourglass${anim ? " is-anim" : ""}" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="var(--accent-text)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 3h13M5.5 21h13"/><path d="M7.2 3v3.2a4.8 4.8 0 0 0 4.8 4.8 4.8 4.8 0 0 0 4.8-4.8V3"/><path d="M7.2 21v-3.2a4.8 4.8 0 0 1 4.8-4.8 4.8 4.8 0 0 1 4.8 4.8V21"/><path class="hg-sand-top" d="M9.4 6.6h5.2L12 9.4Z" fill="var(--accent-text)" stroke="none"/><path class="hg-sand-bot" d="M9.4 17.4h5.2L12 14.6Z" fill="var(--accent-text)" stroke="none"/><circle class="hg-drop" cx="12" cy="11.5" r="0.95" fill="var(--accent-text)" stroke="none"/></svg>`;
     switch (kind) {
       case "work":
-        return `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="var(--accent-text)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v4.8l3.2 2"/></svg>`;
+        return hourglassSVG(true);
+      case "work-idle":
+        return hourglassSVG(false);
       case "offwork":
-        return `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="var(--jieqi)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.5 2.4 2.4 4.8-5"/></svg>`;
+        return `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="var(--accent-text)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.5 2.4 2.4 4.8-5"/></svg>`;
       default:
         return `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="var(--festival)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M8 3v3.5M16 3v3.5M3.5 10h17"/><circle cx="12" cy="15" r="1.6" fill="var(--festival)" stroke="none"/></svg>`;
     }
@@ -996,7 +1001,7 @@
     const m = Math.floor((remSec % 3600) / 60);
     const s = remSec % 60;
     if (h > 0) {
-      return `${h}<span class="cd-u">时</span>${String(m).padStart(2, "0")}<span class="cd-u">分</span>${String(s).padStart(2, "0")}<span class="cd-u">秒</span>`;
+      return `${h}<span class="cd-u">小时</span>${String(m).padStart(2, "0")}<span class="cd-u">分</span>${String(s).padStart(2, "0")}<span class="cd-u">秒</span>`;
     }
     if (m > 0) {
       return `${m}<span class="cd-u">分</span>${String(s).padStart(2, "0")}<span class="cd-u">秒</span>`;
@@ -1024,10 +1029,7 @@
     const styleCls = isCharge ? " style-charge" : "";
 
     if (state.drawerOpen || !$("workPopover").classList.contains("hidden")) {
-      const summary = formatWorkSummary(state.settings);
-      $("wkHeroDesc").textContent = summary;
-      const wpkSub = $("wpkSub");
-      if (wpkSub) wpkSub.textContent = summary;
+      $("wkHeroDesc").textContent = formatWorkSummary(state.settings);
     }
 
     if (!wt || !wt.enabled) {
@@ -1049,12 +1051,12 @@
       if (nowSec < startSec) {
         // Never show "距上班" before work hours
         setCardClass(card, (todayMakeup ? "dash-card countdown-card cd-makeup" : "dash-card countdown-card cd-working") + styleCls);
-        setCdIcon(iconEl, "work");
+        setCdIcon(iconEl, "work-idle");
         delete cdMainValue.dataset.lastHtml;
         cdMainValue.textContent = ws;
         cdMainLabel.textContent = "开始工作";
-        subEl.textContent = `${we} 下班`;
-        setCdBadge(todayMakeup ? "调休" : "工作日", todayMakeup ? "tone-warn" : "tone-work");
+        subEl.textContent = todayMakeup ? "今日调休上班" : "工作日";
+        setCdBadge(todayMakeup ? "调休" : "", todayMakeup ? "tone-warn" : "");
         progWrap.classList.add("hidden");
         if (chargeBg) chargeBg.classList.add("hidden");
         return;
@@ -1064,30 +1066,36 @@
         const remSec = endSec - nowSec;
         const isSoon = remSec <= 1800;
         const pct = Math.min(100, Math.max(0, ((nowSec - startSec) / (endSec - startSec)) * 100));
-        setCardClass(card, (isSoon ? "dash-card countdown-card cd-soon" : (todayMakeup ? "dash-card countdown-card cd-makeup" : "dash-card countdown-card cd-working")) + styleCls);
-        setCdIcon(iconEl, isSoon ? "offwork" : "work");
-        if (isCharge) {
+        const hasMakeupNote = !!(state.countdown && state.countdown.nextWorkdayNote);
+        const isCnFmt = state.settings.workTimeFormat !== "colon";
+        const fmtCls = isCnFmt ? (remSec >= 3600 ? " fmt-cn has-hours" : " fmt-cn") : "";
+        setCardClass(card, (isSoon ? "dash-card countdown-card cd-soon" : (todayMakeup ? "dash-card countdown-card cd-makeup" : "dash-card countdown-card cd-working")) + " cd-prefix" + fmtCls + styleCls);
+        setCdIcon(iconEl, "work");
+        if (isCnFmt) {
           const html = formatChineseHMSHTML(remSec);
           if (cdMainValue.dataset.lastHtml !== html) {
             cdMainValue.dataset.lastHtml = html;
             cdMainValue.innerHTML = html;
           }
-          if (chargeFill) chargeFill.style.width = `${pct.toFixed(1)}%`;
-          if (chargeBg) chargeBg.classList.remove("hidden");
         } else {
           delete cdMainValue.dataset.lastHtml;
           cdMainValue.textContent = formatHMS(remSec);
-          if (chargeBg) chargeBg.classList.add("hidden");
         }
-        cdMainLabel.textContent = "后下班";
+        if (isCharge && chargeFill && chargeBg) {
+          chargeFill.style.width = `${pct.toFixed(1)}%`;
+          chargeBg.classList.remove("hidden");
+        } else if (chargeBg) {
+          chargeBg.classList.add("hidden");
+        }
+        cdMainLabel.textContent = "距下班";
         progBar.style.width = `${pct.toFixed(1)}%`;
         progWrap.classList.remove("hidden");
-        if (state.countdown && state.countdown.nextWorkdayNote) {
+        if (hasMakeupNote) {
           subEl.textContent = state.countdown.nextWorkdayNote;
           setCdBadge("调休", "tone-warn");
         } else {
-          subEl.textContent = `今日 ${ws}–${we}`;
-          setCdBadge(`${Math.round(pct)}%`, isSoon ? "tone-rest" : "tone-work");
+          subEl.textContent = "今日进度";
+          setCdBadge(`${Math.round(pct)}%`, "tone-work");
         }
         return;
       }
@@ -1134,6 +1142,7 @@
     $("wkTimePicker").classList.add("hidden");
     $("wkStartBtn").classList.remove("active");
     $("wkEndBtn").classList.remove("active");
+    positionWorkPopover();
   }
 
   function applyTimeSelection(h, m) {
@@ -1219,6 +1228,7 @@
       scrollOptionToCenter($("tpHours"), ".tp-opt.active");
       scrollOptionToCenter($("tpMins"), ".tp-opt.active");
     });
+    positionWorkPopover();
   }
 
   // --- Custom Frosted Mini Date Picker ---
@@ -1338,6 +1348,10 @@
     document.querySelectorAll("#wpkStyleSeg .seg-btn").forEach((b) => {
       b.classList.toggle("active", b.dataset.style === cardStyle);
     });
+    const timeFmt = s.workTimeFormat === "colon" ? "colon" : "cn";
+    document.querySelectorAll("#wpkTimeFmtSeg .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.fmt === timeFmt);
+    });
     if (!enabled) {
       closeWorkPopover();
     }
@@ -1402,6 +1416,7 @@
       });
       customBox.appendChild(b);
     }
+    positionWorkPopover();
   }
 
   function renderCountdownPopover() {
@@ -2016,6 +2031,17 @@
     syncPopoverBackdrop();
   }
 
+  function positionWorkPopover() {
+    const pop = $("workPopover");
+    if (!pop || pop.classList.contains("hidden")) return;
+    const appRect = $("app").getBoundingClientRect();
+    const maxH = Math.max(300, Math.round(appRect.height - 24));
+    pop.style.maxHeight = `${maxH}px`;
+    const h = Math.min(pop.offsetHeight || maxH, maxH);
+    const topPx = Math.max(12, Math.round((appRect.height - h) / 2));
+    pop.style.top = `${topPx}px`;
+  }
+
   function openWorkPopover(fromDrawer = false) {
     closeTodoTimePicker();
     closeYMPopover();
@@ -2029,17 +2055,10 @@
 
     renderWorkSettings();
     const pop = $("workPopover");
-    const appRect = $("app").getBoundingClientRect();
-    let topPx = 68;
-    if (!fromDrawer) {
-      const cardRect = $("countdownCard").getBoundingClientRect();
-      topPx = Math.round(cardRect.bottom - appRect.top + 6);
-    }
     pop.classList.toggle("above-drawer", !!fromDrawer);
     $("popoverBackdrop").classList.toggle("above-drawer", !!fromDrawer);
-    pop.style.top = `${topPx}px`;
-    pop.style.maxHeight = `${Math.max(260, Math.round(appRect.height - topPx - (fromDrawer ? 16 : 14)))}px`;
     pop.classList.remove("hidden");
+    positionWorkPopover();
     syncPopoverBackdrop();
   }
 
@@ -2261,6 +2280,7 @@
     $("optHotkey").checked = !!s.enableHotkey;
     $("optAutostart").checked = !!s.autostart;
     $("optAutoTimeSync").checked = !!s.autoTimeSync;
+    $("optAutoUpdate").checked = s.autoUpdate !== false;
     applyTheme(s.theme);
     applyAgendaExpandedUI(!!s.agendaExpanded);
     renderHeader();
@@ -2624,7 +2644,7 @@
     state.weather = data.weather || null;
     state.timeSync = data.timeSync || null;
     state.update = data.update || null;
-    state.version = data.version || "1.6.8";
+    state.version = data.version || "1.6.9";
     $("appVersion").textContent = `v${state.version}`;
     renderSettingsControls();
     renderSubscriptions();
@@ -2710,11 +2730,12 @@
     const btn = $("checkUpdateBtn");
     const modalOpen = !$("updateModalBackdrop").classList.contains("hidden");
     const hasUpdate = !!(st && st.hasUpdate);
+    const isReady = !!(st && st.state === "ready");
     const busy = isUpdateBusy(st);
 
-    if (dot) dot.classList.toggle("hidden", !hasUpdate && !busy);
+    if (dot) dot.classList.toggle("hidden", !hasUpdate && !busy && !isReady);
     if (btn) {
-      btn.classList.toggle("has-update", hasUpdate || busy);
+      btn.classList.toggle("has-update", hasUpdate || busy || isReady);
       if (st && st.state === "checking") {
         btn.textContent = "检查中...";
         btn.disabled = true;
@@ -2727,6 +2748,9 @@
       } else if (st && st.state === "restarting") {
         btn.textContent = "重启中...";
         btn.disabled = true;
+      } else if (isReady) {
+        btn.textContent = "已就绪 · 重启";
+        btn.disabled = false;
       } else if (hasUpdate) {
         btn.textContent = `新版本 v${st.latestVersion}`;
         btn.disabled = false;
@@ -2745,6 +2769,7 @@
     if (st.state === "downloading") title = "正在下载更新";
     else if (st.state === "verifying") title = "正在校验安装包";
     else if (st.state === "restarting") title = "更新完成，正在重启";
+    else if (isReady) title = "新版本已准备就绪";
     else if (hasUpdate) title = "发现新版本";
     else if (st.state === "error") title = "更新异常";
     $("updModalTitle").textContent = title;
@@ -2756,7 +2781,9 @@
 
     const notesEl = $("updNotes");
     const cleanedNotes = formatReleaseNotes(st.releaseNotes);
-    notesEl.textContent = cleanedNotes || "包含界面体验优化与问题修复，点击「立即更新」即可一键升级。";
+    notesEl.textContent = cleanedNotes || (isReady
+      ? "更新包已下载并校验完成，点击「立即重启更新」或收起日历后将自动完成升级。"
+      : "包含界面体验优化与问题修复，点击「立即更新」即可一键升级。");
 
     const progBox = $("updProgressBox");
     const progFill = $("updProgressFill");
@@ -2796,6 +2823,10 @@
     if (busy) {
       applyBtn.disabled = true;
       applyBtn.textContent = st.state === "verifying" ? "校验中..." : st.state === "restarting" ? "重启中..." : "下载中...";
+      applyBtn.classList.remove("hidden");
+    } else if (isReady) {
+      applyBtn.disabled = false;
+      applyBtn.textContent = "立即重启更新";
       applyBtn.classList.remove("hidden");
     } else if (hasUpdate && st.downloadUrl && st.canSelfUpdate !== false) {
       applyBtn.disabled = false;
@@ -3249,14 +3280,6 @@
     $("almPrevBtn").addEventListener("click", () => stepPopupDay(-1));
     $("almNextBtn").addEventListener("click", () => stepPopupDay(1));
     $("almTodayBtn").addEventListener("click", jumpToToday);
-    $("ddCountdownBtn").addEventListener("click", () => {
-      const d = getSelectedDayObj();
-      if (d) openQuickCountdownModal(d);
-    });
-    $("ddCopyBtn").addEventListener("click", () => {
-      const d = getSelectedDayObj();
-      if (d) copyDaySummary(d);
-    });
     $("ddClearDoneBtn").addEventListener("click", clearCompletedTodos);
     $("ddTodoTimeToggle").addEventListener("click", (e) => {
       e.stopPropagation();
@@ -3706,6 +3729,11 @@
         saveSettingsPatch({ workCardStyle: btn.dataset.style }).catch((err) => showToast(err.message, true));
       });
     });
+    document.querySelectorAll("#wpkTimeFmtSeg .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        saveSettingsPatch({ workTimeFormat: btn.dataset.fmt }).catch((err) => showToast(err.message, true));
+      });
+    });
     $("optTakeover").addEventListener("change", (e) => saveSettingsPatch({ takeoverTaskbarClock: e.target.checked }).catch((err) => showToast(err.message, true)));
     $("optHotkey").addEventListener("change", (e) => saveSettingsPatch({ enableHotkey: e.target.checked }).catch((err) => showToast(err.message, true)));
     $("optAutostart").addEventListener("change", (e) => saveSettingsPatch({ autostart: e.target.checked }).catch((err) => showToast(err.message, true)));
@@ -3839,8 +3867,15 @@
       }
     });
 
+    $("optAutoUpdate").addEventListener("change", (e) => {
+      saveSettingsPatch({ autoUpdate: e.target.checked }).catch((err) => {
+        showToast(err.message, true);
+        renderSettingsControls();
+      });
+    });
+
     $("checkUpdateBtn").addEventListener("click", async () => {
-      if (state.update && (state.update.hasUpdate || isUpdateBusy(state.update))) {
+      if (state.update && (state.update.hasUpdate || isUpdateBusy(state.update) || state.update.state === "ready")) {
         openUpdateModal();
         return;
       }

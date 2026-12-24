@@ -35,6 +35,7 @@ type Settings struct {
 	WeatherEnabled       bool    `json:"weatherEnabled"`       // show dynamic weather card
 	DashOrder            string  `json:"dashOrder"`            // "weather_first" | "work_first"
 	WorkCardStyle        string  `json:"workCardStyle"`        // "classic" | "charge"
+	WorkTimeFormat       string  `json:"workTimeFormat"`       // "cn" | "colon"
 	WeatherProvince      string  `json:"weatherProvince"`      // e.g. 四川
 	WeatherCity          string  `json:"weatherCity"`          // e.g. 成都
 	WeatherCounty        string  `json:"weatherCounty"`        // optional county
@@ -53,6 +54,7 @@ type Settings struct {
 	WorkRespectHolidays  bool   `json:"workRespectHolidays"`
 	TaskbarClockOrigDate string `json:"taskbarClockOrigDate,omitempty"` // backed-up Windows sShortDate before first preset change
 	AutoTimeSync         bool   `json:"autoTimeSync"`                   // silent auto NTP sync (admin direct or SYSTEM scheduled task)
+	AutoUpdate           bool   `json:"autoUpdate"`                     // silently download and apply updates when popup is hidden
 }
 
 func DefaultSettings() Settings {
@@ -68,6 +70,7 @@ func DefaultSettings() Settings {
 		WeatherEnabled:       true,
 		DashOrder:            "weather_first",
 		WorkCardStyle:        "classic",
+		WorkTimeFormat:       "cn",
 		AgendaExpanded:       false,
 		WorkEnabled:          true,
 		WorkStart:            "09:00",
@@ -77,6 +80,7 @@ func DefaultSettings() Settings {
 		WorkAltBigWeekAnchor: "2026-12-21",
 		WorkCustomRestDays:   []int{6, 7},
 		WorkRespectHolidays:  true,
+		AutoUpdate:           true,
 	}
 }
 
@@ -108,6 +112,11 @@ func (s *Settings) normalize() {
 	case "classic", "charge":
 	default:
 		s.WorkCardStyle = "classic"
+	}
+	switch s.WorkTimeFormat {
+	case "cn", "colon":
+	default:
+		s.WorkTimeFormat = "cn"
 	}
 	ac := strings.TrimSpace(strings.ToLower(s.AccentColor))
 	switch ac {

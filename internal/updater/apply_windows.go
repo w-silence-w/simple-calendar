@@ -48,8 +48,12 @@ func CleanupOldBinary() {
 	_ = os.Remove(exe + ".new")
 }
 
-func launchUpdatedExe(exePath string, oldPID int) error {
-	cmd := exec.Command(exePath, "--wait-pid", strconv.Itoa(oldPID))
+func launchUpdatedExe(exePath string, oldPID int, silent bool) error {
+	args := []string{"--wait-pid", strconv.Itoa(oldPID)}
+	if silent {
+		args = append(args, "--silent")
+	}
+	cmd := exec.Command(exePath, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		CreationFlags: windows.CREATE_NEW_PROCESS_GROUP,
 	}

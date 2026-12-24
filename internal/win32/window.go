@@ -29,6 +29,7 @@ type AppCallbacks struct {
 	SaveSettings    func(store.Settings) (store.Settings, error)
 	OnManualSync    func()
 	OnSystemResume  func()
+	OnWindowHidden  func()
 	OnCleanShutdown func()
 }
 
@@ -352,6 +353,10 @@ func (a *AppWindow) applyRuntimeSettings() {
 	a.resizeIfNeeded()
 }
 
+func (a *AppWindow) IsVisible() bool {
+	return a.isVisible()
+}
+
 func (a *AppWindow) isVisible() bool {
 	if a.hwnd == 0 {
 		return false
@@ -486,6 +491,9 @@ func (a *AppWindow) hide() {
 	}
 	a.syncOutsideDismiss()
 	a.scheduleSuspend(3 * time.Second)
+	if a.cb.OnWindowHidden != nil {
+		go a.cb.OnWindowHidden()
+	}
 }
 
 func (a *AppWindow) toggle(fromClock bool) {

@@ -33,7 +33,7 @@ const (
 )
 
 type Status struct {
-	State           string `json:"state"` // idle | checking | up_to_date | available | downloading | verifying | restarting | error
+	State           string `json:"state"` // idle | checking | up_to_date | available | downloading | verifying | ready | restarting | error
 	CurrentVersion  string `json:"currentVersion"`
 	LatestVersion   string `json:"latestVersion"`
 	ReleaseURL      string `json:"releaseUrl"`
@@ -265,18 +265,21 @@ func normalizeVersionText(tag string) string {
 }
 
 type Service struct {
-	mu           sync.Mutex
-	status       Status
-	onStatus     func(Status)
-	fetch        netutil.FetchFunc
-	download     func(context.Context, string, string, int64, func(int64, int64)) (int, error)
-	sha256File   func(string) (string, error)
-	exePathFn    func() (string, error)
-	launchFn     func(exePath string, oldPID int) error
-	apiURL       string
-	allowAnyHost bool
-	minExeSize   int64
-	busy         bool
+	mu            sync.Mutex
+	status        Status
+	onStatus      func(Status)
+	fetch         netutil.FetchFunc
+	download      func(context.Context, string, string, int64, func(int64, int64)) (int, error)
+	sha256File    func(string) (string, error)
+	exePathFn     func() (string, error)
+	launchFn      func(exePath string, oldPID int, silent bool) error
+	apiURL        string
+	allowAnyHost  bool
+	minExeSize    int64
+	busy          bool
+	stagedPath    string
+	stagedVer     string
+	autoFailedVer string
 }
 
 func NewService(currentVersion string, onStatus func(Status)) *Service {
@@ -316,6 +319,9 @@ func (s *Service) Check(ctx context.Context, manual bool) (Status, error) {
 		st := s.status
 		s.mu.Unlock()
 		return st, nil
+	}
+	if !manual && s.status.State == "ready" && s.stagedPath != "" && s.stagedVer != "" {
+		// Keep ready state unless a strictly newer release is found below.
 	}
 	prevHasUpdate := s.status.HasUpdate
 	prevLatest := s.status.LatestVersion
@@ -456,6 +462,17 @@ func (s *Service) Check(ctx context.Context, manual bool) (Status, error) {
 	}
 
 	s.mu.Lock()
+	if !manual && s.status.State == "ready" && s.stagedPath != "" && s.stagedVer != "" {
+		if !next.HasUpdate || CompareVersions(next.LatestVersion, s.stagedVer) <= 0 {
+			s.status.CheckedAt = nowISO
+			st := s.status
+			s.mu.Unlock()
+			return st, nil
+		}
+		_ = os.Remove(s.stagedPath)
+		s.stagedPath = ""
+		s.stagedVer = ""
+	}
 	s.status = next
 	s.mu.Unlock()
 
@@ -463,6 +480,24 @@ func (s *Service) Check(ctx context.Context, manual bool) (Status, error) {
 		s.emit(next)
 	}
 	return next, nil
+}
+
+func (s *Service) IsReady() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.busy && s.status.State == "ready" && s.stagedPath != "" && s.stagedVer != ""
+}
+
+func (s *Service) CanAutoStage() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.busy &&
+		s.status.HasUpdate &&
+		s.status.State == "available" &&
+		s.status.CanSelfUpdate &&
+		s.status.DownloadURL != "" &&
+		s.status.LatestVersion != "" &&
+		s.autoFailedVer != s.status.LatestVersion
 }
 
 func (s *Service) setError(msg string, fallback bool) Status {
@@ -477,12 +512,57 @@ func (s *Service) setError(msg string, fallback bool) Status {
 	return st
 }
 
+func (s *Service) StartStage(onReady func()) (Status, bool) {
+	s.mu.Lock()
+	if s.busy || !s.status.HasUpdate || s.status.State != "available" || !s.status.CanSelfUpdate || s.status.DownloadURL == "" || s.status.LatestVersion == "" || s.autoFailedVer == s.status.LatestVersion {
+		st := s.status
+		s.mu.Unlock()
+		return st, false
+	}
+	if !s.allowAnyHost && !IsAllowedDownloadURL(s.status.DownloadURL) {
+		st := s.status
+		s.mu.Unlock()
+		return st, false
+	}
+	exePathFn := s.exePathFn
+	curExe, err := exePathFn()
+	if err != nil || curExe == "" || !isDirWritable(filepath.Dir(curExe)) {
+		st := s.status
+		s.mu.Unlock()
+		return st, false
+	}
+	targetVer := s.status.LatestVersion
+	s.busy = true
+	s.status.State = "downloading"
+	s.status.Error = ""
+	s.status.FallbackBrowser = false
+	s.status.DownloadedBytes = 0
+	s.status.Progress = 0
+	if s.status.AssetSize > 0 {
+		s.status.TotalBytes = s.status.AssetSize
+	}
+	st := s.status
+	s.mu.Unlock()
+	s.emit(st)
+
+	go s.stage(curExe, targetVer, onReady)
+	return st, true
+}
+
 func (s *Service) StartApply(onQuit func()) (Status, error) {
 	s.mu.Lock()
 	if s.busy || s.status.State == "downloading" || s.status.State == "verifying" || s.status.State == "restarting" {
 		st := s.status
 		s.mu.Unlock()
 		return st, errors.New("正在更新中，请稍候")
+	}
+	if s.status.State == "ready" && s.stagedPath != "" {
+		st := s.status
+		s.mu.Unlock()
+		go func() {
+			_, _ = s.CommitStaged(false, onQuit)
+		}()
+		return st, nil
 	}
 	if !s.status.HasUpdate || s.status.DownloadURL == "" {
 		st := s.status
@@ -523,7 +603,7 @@ func (s *Service) StartApply(onQuit func()) (Status, error) {
 	return st, nil
 }
 
-func (s *Service) apply(curExe string, onQuit func()) {
+func (s *Service) downloadAndVerify(curExe string) (string, string, bool) {
 	s.mu.Lock()
 	dlURL := s.status.DownloadURL
 	sumURL := s.status.ChecksumURL
@@ -532,12 +612,10 @@ func (s *Service) apply(curExe string, onQuit func()) {
 	downloadFn := s.download
 	fetchFn := s.fetch
 	shaFn := s.sha256File
-	launchFn := s.launchFn
 	minSize := s.minExeSize
 	s.mu.Unlock()
 
 	newPath := curExe + ".new"
-	oldPath := curExe + ".old"
 	_ = os.Remove(newPath)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
@@ -571,13 +649,11 @@ func (s *Service) apply(curExe string, onQuit func()) {
 	})
 	if err != nil {
 		_ = os.Remove(newPath)
-		s.setError("下载更新失败："+err.Error(), true)
-		return
+		return "", "下载更新失败：" + err.Error(), false
 	}
 	if code < 200 || code >= 300 {
 		_ = os.Remove(newPath)
-		s.setError(fmt.Sprintf("下载更新失败 (HTTP %d)，请点击「前往下载」", code), true)
-		return
+		return "", fmt.Sprintf("下载更新失败 (HTTP %d)，请点击「前往下载」", code), false
 	}
 
 	s.mu.Lock()
@@ -589,8 +665,7 @@ func (s *Service) apply(curExe string, onQuit func()) {
 
 	if err := isPEFile(newPath, minSize); err != nil {
 		_ = os.Remove(newPath)
-		s.setError(err.Error(), true)
-		return
+		return "", err.Error(), false
 	}
 
 	if sumURL != "" && (allowAny || IsAllowedDownloadURL(sumURL)) {
@@ -602,51 +677,139 @@ func (s *Service) apply(curExe string, onQuit func()) {
 				actual, herr := shaFn(newPath)
 				if herr != nil {
 					_ = os.Remove(newPath)
-					s.setError("文件校验失败："+herr.Error(), true)
-					return
+					return "", "文件校验失败：" + herr.Error(), false
 				}
 				if !strings.EqualFold(actual, expected) {
 					_ = os.Remove(newPath)
-					s.setError("安装包 SHA-256 校验未通过，已取消更新", true)
-					return
+					return "", "安装包 SHA-256 校验未通过，已取消更新", false
 				}
 			}
 		}
 	}
+	return newPath, "", true
+}
 
-	// Windows permits renaming a running executable; swap in place without batch scripts.
+func (s *Service) swapAndRestart(curExe, newPath string, silent bool, onQuit func()) error {
+	s.mu.Lock()
+	launchFn := s.launchFn
+	s.mu.Unlock()
+
+	oldPath := curExe + ".old"
 	_ = os.Remove(oldPath)
 	if err := os.Rename(curExe, oldPath); err != nil {
 		_ = os.Remove(newPath)
-		s.setError("替换旧版本失败："+err.Error(), true)
-		return
+		return fmt.Errorf("替换旧版本失败：%w", err)
 	}
 	if err := os.Rename(newPath, curExe); err != nil {
 		_ = os.Rename(oldPath, curExe)
 		_ = os.Remove(newPath)
-		s.setError("写入新版本失败："+err.Error(), true)
-		return
+		return fmt.Errorf("写入新版本失败：%w", err)
 	}
 
-	if err := launchFn(curExe, os.Getpid()); err != nil {
+	if err := launchFn(curExe, os.Getpid(), silent); err != nil {
 		_ = os.Rename(curExe, newPath)
 		_ = os.Rename(oldPath, curExe)
 		_ = os.Remove(newPath)
-		s.setError("启动新版本失败："+err.Error(), true)
-		return
+		return fmt.Errorf("启动新版本失败：%w", err)
 	}
 
 	s.mu.Lock()
 	s.busy = false
+	s.stagedPath = ""
+	s.stagedVer = ""
 	s.status.State = "restarting"
 	s.status.Progress = 100
 	s.status.Error = ""
-	st = s.status
+	st := s.status
 	s.mu.Unlock()
 	s.emit(st)
 
-	time.Sleep(250 * time.Millisecond)
+	time.Sleep(200 * time.Millisecond)
 	if onQuit != nil {
 		onQuit()
+	}
+	return nil
+}
+
+func (s *Service) stage(curExe, targetVer string, onReady func()) {
+	newPath, _, ok := s.downloadAndVerify(curExe)
+	if !ok {
+		s.mu.Lock()
+		s.busy = false
+		s.autoFailedVer = targetVer
+		s.status.State = "available"
+		s.status.Error = ""
+		s.status.Progress = 0
+		s.status.DownloadedBytes = 0
+		st := s.status
+		s.mu.Unlock()
+		s.emit(st)
+		return
+	}
+	s.mu.Lock()
+	s.busy = false
+	s.stagedPath = newPath
+	s.stagedVer = targetVer
+	s.status.State = "ready"
+	s.status.Progress = 100
+	s.status.Error = ""
+	st := s.status
+	s.mu.Unlock()
+	s.emit(st)
+
+	if onReady != nil {
+		onReady()
+	}
+}
+
+func (s *Service) CommitStaged(silent bool, onQuit func()) (Status, error) {
+	s.mu.Lock()
+	if s.busy || s.status.State != "ready" || s.stagedPath == "" {
+		st := s.status
+		s.mu.Unlock()
+		return st, errors.New("当前没有已就绪的更新包")
+	}
+	stagedPath := s.stagedPath
+	exePathFn := s.exePathFn
+	curExe, err := exePathFn()
+	if err != nil || curExe == "" {
+		s.stagedPath = ""
+		s.stagedVer = ""
+		s.status.State = "available"
+		st := s.status
+		s.mu.Unlock()
+		s.emit(st)
+		return st, errors.New("cannot locate executable")
+	}
+	if _, statErr := os.Stat(stagedPath); statErr != nil {
+		s.stagedPath = ""
+		s.stagedVer = ""
+		s.status.State = "available"
+		st := s.status
+		s.mu.Unlock()
+		s.emit(st)
+		return st, statErr
+	}
+	s.busy = true
+	s.mu.Unlock()
+
+	if err := s.swapAndRestart(curExe, stagedPath, silent, onQuit); err != nil {
+		s.mu.Lock()
+		s.stagedPath = ""
+		s.stagedVer = ""
+		s.mu.Unlock()
+		return s.setError(err.Error(), true), err
+	}
+	return s.Status(), nil
+}
+
+func (s *Service) apply(curExe string, onQuit func()) {
+	newPath, errMsg, ok := s.downloadAndVerify(curExe)
+	if !ok {
+		s.setError(errMsg, true)
+		return
+	}
+	if err := s.swapAndRestart(curExe, newPath, false, onQuit); err != nil {
+		s.setError(err.Error(), true)
 	}
 }
