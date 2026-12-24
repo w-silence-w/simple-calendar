@@ -112,3 +112,71 @@ func TestFeelsLikeAndWindHelpers(t *testing.T) {
 		t.Fatalf("extractHHMM(ISO) = %q", got)
 	}
 }
+
+func TestQQWeatherAlarmsAndObserveTime(t *testing.T) {
+	today := time.Now().Format("2006-01-02")
+	todayCompact := time.Now().Format("20060102")
+
+	st, err := store.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore failed: %v", err)
+	}
+	svc := NewService(st)
+
+	var alarmJSON string
+	svc.fetch = func(_ context.Context, rawURL string, _ int64) (int, []byte, error) {
+		if strings.Contains(rawURL, "wis.qq.com/weather/common") {
+			return 200, []byte(`{"status":200,"data":{
+				"air":{"aqi":55,"aqi_level":2,"aqi_name":"良","pm25":"32"},
+				"observe":{"degree":"37","humidity":"58","weather":"晴","weather_code":"00","wind_direction_name":"东南风","wind_power":"3-4","update_time":"202607201345"},
+				"forecast_24h":{
+					"1":{"time":"` + today + `","day_weather":"晴","day_weather_code":"00","min_degree":"28","max_degree":"39","aqi":65,"aqi_name":"良"}
+				},
+				"rise":{
+					"0":{"time":"` + todayCompact + `","sunrise":"06:10","sunset":"20:05"}
+				},
+				"alarm":` + alarmJSON + `
+			}}`), nil
+		}
+		return 404, nil, nil
+	}
+
+	// Map-format alarms with duplicate 高温橙色预警
+	alarmJSON = `{
+		"0":{"type_name":"高温橙色预警","level_name":"橙色","update_time":"2026-07-20 13:10:00","detail":"预计今日最高气温将升至37℃以上"},
+		"1":{"type_name":"台风","level_name":"红色","title":"台风红色预警","update_time":"2026-07-20 12:30:00","detail":"台风即将登陆，请做好防台防汛准备"},
+		"2":{"type_name":"大风","level_name":"蓝色","update_time":"202607201100","detail":"阵风可达7级"},
+		"3":{"type_name":"高温","level_name":"橙色","update_time":"2026-07-20 13:20:00","detail":"最新高温橙色预警详情"}
+	}`
+	data, err := svc.SetCity(context.Background(), CityOption{Source: "qq", Name: "深圳", Province: "广东", City: "深圳"})
+	if err != nil {
+		t.Fatalf("SetCity failed: %v", err)
+	}
+	if data.ObserveTime != "2026-07-20 13:45" {
+		t.Fatalf("expected observeTime 2026-07-20 13:45, got %q", data.ObserveTime)
+	}
+	if len(data.Alerts) != 3 {
+		t.Fatalf("expected 3 deduplicated alerts, got %d: %+v", len(data.Alerts), data.Alerts)
+	}
+	if data.Alerts[0].Level != "red" || data.Alerts[0].Type != "台风" || data.Alerts[0].Title != "台风红色预警" {
+		t.Fatalf("unexpected alert[0]: %+v", data.Alerts[0])
+	}
+	if data.Alerts[1].Level != "orange" || data.Alerts[1].Type != "高温" || data.Alerts[1].UpdateTime != "2026-07-20 13:20" || data.Alerts[1].Detail != "最新高温橙色预警详情" {
+		t.Fatalf("unexpected alert[1]: %+v", data.Alerts[1])
+	}
+	if data.Alerts[2].Level != "blue" || data.Alerts[2].Type != "大风" || data.Alerts[2].UpdateTime != "2026-07-20 11:00" {
+		t.Fatalf("unexpected alert[2]: %+v", data.Alerts[2])
+	}
+
+	// Empty array and empty object should return zero alerts cleanly
+	for _, empty := range []string{`[]`, `{}`, `null`} {
+		alarmJSON = empty
+		data, err = svc.Refresh(context.Background())
+		if err != nil {
+			t.Fatalf("Refresh with alarm=%s failed: %v", empty, err)
+		}
+		if len(data.Alerts) != 0 {
+			t.Fatalf("expected 0 alerts for alarm=%s, got %+v", empty, data.Alerts)
+		}
+	}
+}

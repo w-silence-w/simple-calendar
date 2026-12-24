@@ -46,6 +46,16 @@ type DailyForecast struct {
 	AQIName     string  `json:"aqiName,omitempty"`
 }
 
+type Alert struct {
+	Type       string `json:"type"`
+	Level      string `json:"level"`     // "blue" | "yellow" | "orange" | "red"
+	LevelName  string `json:"levelName"` // "蓝色" | "黄色" | "橙色" | "红色"
+	Severity   int    `json:"severity"`  // 1..4
+	Title      string `json:"title"`
+	Detail     string `json:"detail,omitempty"`
+	UpdateTime string `json:"updateTime,omitempty"`
+}
+
 type Data struct {
 	Source      string          `json:"source,omitempty"` // "qq" | "openmeteo"
 	Province    string          `json:"province,omitempty"`
@@ -68,7 +78,9 @@ type Data struct {
 	PM25        int             `json:"pm25,omitempty"`
 	Sunrise     string          `json:"sunrise,omitempty"`
 	Sunset      string          `json:"sunset,omitempty"`
+	ObserveTime string          `json:"observeTime,omitempty"`
 	UpdatedAt   time.Time       `json:"updatedAt"`
+	Alerts      []Alert         `json:"alerts,omitempty"`
 	Daily       []DailyForecast `json:"daily,omitempty"`
 }
 
@@ -140,6 +152,143 @@ func extractHHMM(raw string) string {
 		return s[:5]
 	}
 	return s
+}
+
+func normalizeCompactTime(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	for _, layout := range []string{
+		"20060102150405",
+		"200601021504",
+		"2006-01-02 15:04:05",
+		"2006-01-02 15:04",
+		time.RFC3339,
+		"2006-01-02T15:04:05",
+		"2006-01-02T15:04",
+	} {
+		if t, err := time.ParseInLocation(layout, s, time.Local); err == nil {
+			return t.Format("2006-01-02 15:04")
+		}
+	}
+	return s
+}
+
+func normalizeAlertLevel(levelName, levelCode string) (level, displayName string, severity int) {
+	ln := strings.TrimSpace(levelName)
+	lc := strings.ToLower(strings.TrimSpace(levelCode))
+	switch {
+	case strings.Contains(ln, "红") || lc == "04" || lc == "4" || lc == "red":
+		return "red", "红色", 4
+	case strings.Contains(ln, "橙") || lc == "03" || lc == "3" || lc == "orange":
+		return "orange", "橙色", 3
+	case strings.Contains(ln, "黄") || lc == "02" || lc == "2" || lc == "yellow":
+		return "yellow", "黄色", 2
+	case strings.Contains(ln, "蓝") || lc == "01" || lc == "1" || lc == "blue":
+		return "blue", "蓝色", 1
+	default:
+		if ln != "" {
+			return "yellow", ln, 2
+		}
+		return "yellow", "黄色", 2
+	}
+}
+
+func cleanAlertType(typeName string) string {
+	s := strings.TrimSpace(typeName)
+	for _, suf := range []string{"红色预警", "橙色预警", "黄色预警", "蓝色预警", "预警信号", "预警"} {
+		if strings.HasSuffix(s, suf) {
+			s = strings.TrimSpace(strings.TrimSuffix(s, suf))
+			break
+		}
+	}
+	return s
+}
+
+type qqAlarmRaw struct {
+	TypeName   string `json:"type_name"`
+	TypeCode   string `json:"type_code"`
+	LevelName  string `json:"level_name"`
+	LevelCode  string `json:"level_code"`
+	Title      string `json:"title"`
+	Detail     string `json:"detail"`
+	UpdateTime string `json:"update_time"`
+}
+
+func parseQQAlarms(raw json.RawMessage) []Alert {
+	s := strings.TrimSpace(string(raw))
+	if s == "" || s == "null" || s == "[]" || s == "{}" {
+		return nil
+	}
+	var items []qqAlarmRaw
+	if err := json.Unmarshal(raw, &items); err != nil {
+		var m map[string]qqAlarmRaw
+		if err2 := json.Unmarshal(raw, &m); err2 != nil || len(m) == 0 {
+			return nil
+		}
+		items = make([]qqAlarmRaw, 0, len(m))
+		for _, v := range m {
+			items = append(items, v)
+		}
+	}
+	if len(items) == 0 {
+		return nil
+	}
+
+	byKey := make(map[string]Alert, len(items))
+	for _, it := range items {
+		typ := cleanAlertType(it.TypeName)
+		lvl, lvlName, sev := normalizeAlertLevel(it.LevelName, it.LevelCode)
+		if typ == "" && strings.TrimSpace(it.Title) == "" && strings.TrimSpace(it.Detail) == "" {
+			continue
+		}
+		title := strings.TrimSpace(it.Title)
+		if title == "" {
+			if typ != "" {
+				title = typ + lvlName + "预警"
+			} else {
+				title = lvlName + "气象预警"
+			}
+		}
+		if typ == "" {
+			typ = cleanAlertType(title)
+		}
+		al := Alert{
+			Type:       typ,
+			Level:      lvl,
+			LevelName:  lvlName,
+			Severity:   sev,
+			Title:      title,
+			Detail:     strings.TrimSpace(it.Detail),
+			UpdateTime: normalizeCompactTime(it.UpdateTime),
+		}
+		key := typ + "|" + lvl
+		if existing, ok := byKey[key]; ok {
+			if al.UpdateTime > existing.UpdateTime || (al.UpdateTime == existing.UpdateTime && len(al.Detail) > len(existing.Detail)) {
+				byKey[key] = al
+			}
+			continue
+		}
+		byKey[key] = al
+	}
+	if len(byKey) == 0 {
+		return nil
+	}
+	out := make([]Alert, 0, len(byKey))
+	for _, al := range byKey {
+		out = append(out, al)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Severity != out[j].Severity {
+			return out[i].Severity > out[j].Severity
+		}
+		if out[i].UpdateTime != out[j].UpdateTime {
+			return out[i].UpdateTime > out[j].UpdateTime
+		}
+		return out[i].Title < out[j].Title
+	})
+	return out
 }
 
 // NormalizeChineseCity strips common administrative suffixes so QQ Weather's exact prefix search works cleanly.
@@ -288,6 +437,9 @@ func (s *Service) Get() *Data {
 	if len(s.data.Daily) > 0 {
 		cp.Daily = append([]DailyForecast(nil), s.data.Daily...)
 	}
+	if len(s.data.Alerts) > 0 {
+		cp.Alerts = append([]Alert(nil), s.data.Alerts...)
+	}
 	return &cp
 }
 
@@ -407,7 +559,7 @@ func (s *Service) SearchCities(ctx context.Context, query string) ([]CityOption,
 func (s *Service) fetchQQWeather(ctx context.Context, province, city, county string) (*Data, error) {
 	params := url.Values{}
 	params.Set("source", "pc")
-	params.Set("weather_type", "observe|air|forecast_24h|rise")
+	params.Set("weather_type", "observe|air|forecast_24h|rise|alarm")
 	params.Set("province", province)
 	params.Set("city", city)
 	if county != "" {
@@ -425,12 +577,13 @@ func (s *Service) fetchQQWeather(ctx context.Context, province, city, county str
 		Status int `json:"status"`
 		Data   struct {
 			Observe struct {
-				Degree   string `json:"degree"`
-				Humidity string `json:"humidity"`
-				Weather  string `json:"weather"`
-				Code     string `json:"weather_code"`
-				WindDir  string `json:"wind_direction_name"`
-				WindPwr  string `json:"wind_power"`
+				Degree     string `json:"degree"`
+				Humidity   string `json:"humidity"`
+				Weather    string `json:"weather"`
+				Code       string `json:"weather_code"`
+				WindDir    string `json:"wind_direction_name"`
+				WindPwr    string `json:"wind_power"`
+				UpdateTime string `json:"update_time"`
 			} `json:"observe"`
 			Air struct {
 				AQI      int    `json:"aqi"`
@@ -452,6 +605,7 @@ func (s *Service) fetchQQWeather(ctx context.Context, province, city, county str
 				Sunrise string `json:"sunrise"`
 				Sunset  string `json:"sunset"`
 			} `json:"rise"`
+			Alarm json.RawMessage `json:"alarm"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(body, &raw); err != nil {
@@ -523,7 +677,9 @@ func (s *Service) fetchQQWeather(ctx context.Context, province, city, county str
 		PM25:        pm25,
 		Sunrise:     sunrise,
 		Sunset:      sunset,
+		ObserveTime: normalizeCompactTime(raw.Data.Observe.UpdateTime),
 		UpdatedAt:   time.Now(),
+		Alerts:      parseQQAlarms(raw.Data.Alarm),
 	}
 
 	todayStr := time.Now().Format("2006-01-02")

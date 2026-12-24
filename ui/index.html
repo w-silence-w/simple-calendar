@@ -59,6 +59,7 @@
             <span class="wc-temp" id="weatherPillTemp">--°</span>
             <span class="wc-text" id="weatherPillText">--</span>
             <span class="aqi-badge hidden wc-aqi-dual" id="weatherPillAqi"></span>
+            <span class="alert-badge hidden wc-alert-dual" id="weatherPillAlert"></span>
           </div>
           <div class="wc-bottom">
             <span class="wc-city" id="weatherPillCity">加载天气...</span>
@@ -69,6 +70,7 @@
           <div class="wc-right-top">
             <span class="wc-feels" id="weatherPillFeels"></span>
             <span class="aqi-badge hidden" id="weatherPillAqiFull"></span>
+            <span class="alert-badge hidden" id="weatherPillAlertFull"></span>
           </div>
           <div class="wc-right-bottom" id="weatherPillStats"></div>
         </div>
@@ -90,6 +92,9 @@
       </button>
     </div>
 
+    <!-- Frosted Backdrop for Floating Popovers -->
+    <div class="popover-backdrop hidden" id="popoverBackdrop" aria-hidden="true"></div>
+
     <!-- Weather Popover (CMA + AQI + 4-Day Forecast + City Search) -->
     <div class="popover weather-popover hidden" id="weatherPopover">
       <div class="wp-header">
@@ -108,34 +113,44 @@
             <div class="wp-desc" id="wpDesc">--</div>
           </div>
         </div>
-        <button type="button" class="icon-btn" id="wpRefreshBtn" title="刷新天气">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
-        </button>
+        <div class="wp-header-actions">
+          <button type="button" class="dd-icon-btn wp-act-btn" id="wpRefreshBtn" title="刷新天气" aria-label="刷新天气">
+            <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
+          </button>
+          <button type="button" class="dd-icon-btn dd-close-btn" id="wpCloseBtn" title="关闭 (Esc)" aria-label="关闭天气详情">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
       </div>
-      <div class="wp-stats" id="wpStats">湿度 --% · 风力 --</div>
-      <div class="wp-sun hidden" id="wpSun">
-        <span class="wp-sun-item" title="今日日出时间">
-          <svg class="sun-rise-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M4.93 10.93l1.41 1.41M2 18h20M19.07 10.93l1.41 1.41M8 18a4 4 0 0 1 8 0"/><path d="m9 5 3-3 3 3"/></svg>
-          <span>日出</span>
-          <strong id="wpSunrise">--:--</strong>
-        </span>
-        <span class="wp-sun-sep"></span>
-        <span class="wp-sun-item" title="今日日落时间">
-          <svg class="sun-set-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 10V2M4.93 10.93l1.41 1.41M2 18h20M19.07 10.93l1.41 1.41M8 18a4 4 0 0 1 8 0"/><path d="m9 7 3 3 3-3"/></svg>
-          <span>日落</span>
-          <strong id="wpSunset">--:--</strong>
-        </span>
-      </div>
-      <div class="wp-daily" id="wpDaily"></div>
       <div class="wp-city-picker hidden" id="wpCityPicker">
-        <div class="wp-divider"></div>
-        <div class="wp-city-label">切换城市（支持省 / 市 / 区县）</div>
-        <div class="wp-chips" id="wpQuickCities"></div>
         <div class="wp-search-wrap">
-          <input id="wpSearchInput" type="text" placeholder="输入省、市或区县名称" autocomplete="off" />
+          <input id="wpSearchInput" type="text" placeholder="搜索省、市或区县，回车查找" autocomplete="off" />
           <button type="button" class="wp-search-btn" id="wpSearchBtn">搜索</button>
         </div>
         <div class="wp-results hidden" id="wpResults"></div>
+        <div class="wp-city-label">热门城市</div>
+        <div class="wp-chips" id="wpQuickCities"></div>
+      </div>
+      <div class="wp-details" id="wpDetails">
+        <div class="wp-alerts hidden" id="wpAlerts"></div>
+        <div class="wp-stats" id="wpStats">湿度 --% · 风力 --</div>
+        <div class="wp-sun hidden" id="wpSun">
+          <span class="wp-sun-item" title="今日日出时间">
+            <svg class="sun-rise-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M4.93 10.93l1.41 1.41M2 18h20M19.07 10.93l1.41 1.41M8 18a4 4 0 0 1 8 0"/><path d="m9 5 3-3 3 3"/></svg>
+            <span>日出</span>
+            <strong id="wpSunrise">--:--</strong>
+          </span>
+          <span class="wp-sun-sep"></span>
+          <span class="wp-sun-item" title="今日日落时间">
+            <svg class="sun-set-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 10V2M4.93 10.93l1.41 1.41M2 18h20M19.07 10.93l1.41 1.41M8 18a4 4 0 0 1 8 0"/><path d="m9 7 3 3 3-3"/></svg>
+            <span>日落</span>
+            <strong id="wpSunset">--:--</strong>
+          </span>
+        </div>
+        <div class="wp-daily" id="wpDaily"></div>
+        <div class="wp-footer" id="wpFooter">
+          <span class="wp-updated" id="wpUpdated">--</span>
+        </div>
       </div>
     </div>
 
@@ -143,14 +158,23 @@
     <div class="popover countdown-popover hidden" id="countdownPopover">
       <div class="cp-head">
         <span class="cp-head-title">假期与倒数日</span>
-        <span class="cp-head-tip">右键日期可快捷添加</span>
+        <div class="cp-head-right">
+          <span class="cp-head-tip">右键日期可快捷添加</span>
+          <button type="button" class="dd-icon-btn dd-close-btn" id="cpCloseBtn" title="关闭 (Esc)" aria-label="关闭假期与倒数日">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
       </div>
 
       <div class="cp-pane">
         <div class="cp-group">
           <div class="cp-group-head">
-            <span class="cp-group-title">近期法定假期</span>
-            <span class="cp-group-note">点击跳转日期</span>
+            <button type="button" class="cp-fold-btn" id="cpHolFoldBtn" aria-expanded="true" title="点击折叠或展开近期法定假期">
+              <svg class="cp-fold-chev" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+              <span class="cp-group-title">近期法定假期</span>
+              <span class="cp-group-count" id="cpHolCount"></span>
+            </button>
+            <button type="button" class="cp-more-btn hidden" id="cpHolMoreBtn"></button>
           </div>
           <div class="cd-hol-list" id="upcomingHolidaysList"></div>
         </div>
@@ -191,6 +215,102 @@
       </div>
     </div>
 
+    <!-- Day Detail & Agenda Popover -->
+    <div class="popover day-detail-popover hidden" id="dayDetailPopover" role="dialog" aria-labelledby="ddTitle">
+      <div class="dd-header">
+        <div class="dd-date-block">
+          <div class="dd-day-badge" id="ddDayNum">--</div>
+          <div class="dd-title-col">
+            <div class="dd-title-row">
+              <h2 class="dd-title" id="ddTitle">--月--日</h2>
+              <span class="dd-rel-pill hidden" id="ddRelPill"></span>
+            </div>
+            <div class="dd-lunar" id="ddLunar">--</div>
+          </div>
+        </div>
+        <div class="dd-actions">
+          <button type="button" class="dd-icon-btn" id="ddCountdownBtn" title="设为倒数日" aria-label="设为倒数日">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22h14M5 2h14M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></svg>
+          </button>
+          <button type="button" class="dd-icon-btn" id="ddCopyBtn" title="复制日期信息" aria-label="复制日期信息">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          </button>
+          <button type="button" class="dd-icon-btn dd-close-btn" id="ddCloseBtn" title="关闭 (Esc)" aria-label="关闭当日详情">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="dd-meta-strip hidden" id="ddMetaStrip"></div>
+
+      <form class="todo-form dd-todo-form" id="ddTodoForm" autocomplete="off">
+        <span class="todo-plus">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        </span>
+        <input id="ddTodoInput" type="text" maxlength="160" placeholder="记一条备忘或待办，回车保存" />
+        <input id="ddTodoTime" type="text" maxlength="5" inputmode="numeric" placeholder="时间" class="todo-time-input hidden" title="可点选或直接输入，如 0930 / 14:30" />
+        <button type="button" class="todo-time-toggle" id="ddTodoTimeToggle" title="添加时间">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        </button>
+        <button type="submit" class="todo-submit-btn" id="ddTodoSubmitBtn" title="添加 (Enter)">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 10l-5 5 5 5"/><path d="M20 4v7a4 4 0 0 1-4 4H4"/></svg>
+        </button>
+      </form>
+
+      <div class="dd-body" id="ddBody">
+        <div id="ddEventsBlock" class="agenda-group hidden">
+          <div class="group-header">
+            <span>订阅日程</span>
+            <span class="group-count" id="ddEventsCount">0</span>
+          </div>
+          <div id="ddEventsList" class="events-list"></div>
+        </div>
+
+        <div id="ddTodosBlock" class="agenda-group hidden">
+          <div class="group-header">
+            <span>待办备忘 <span class="group-count" id="ddTodosCount">0</span></span>
+            <button type="button" class="group-action hidden" id="ddClearDoneBtn">清理已完成</button>
+          </div>
+          <div id="ddTodosList" class="todos-list"></div>
+        </div>
+
+        <div id="ddEmptyHint" class="empty-hint dd-empty-hint hidden">
+          <span class="empty-hint-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M8 2v4M16 2v4M3 10h18"/></svg>
+          </span>
+          <span>这一天暂无日程或待办</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Floating Frosted Todo Time Picker (shared by Agenda & Day Detail) -->
+    <div class="mini-picker todo-time-picker hidden" id="todoTimePicker" role="dialog" aria-label="选择待办时间">
+      <div class="tp-head">
+        <span class="tp-title">选择时间</span>
+        <span class="tp-preview" id="ttpPreview">--:--</span>
+        <button type="button" class="ttp-clear-btn" id="ttpClearBtn">清除</button>
+        <button type="button" class="tp-done-btn" id="ttpDoneBtn">完成</button>
+      </div>
+      <div class="ttp-presets" id="ttpPresets">
+        <button type="button" class="ttp-preset" data-time="09:00">09:00</button>
+        <button type="button" class="ttp-preset" data-time="10:00">10:00</button>
+        <button type="button" class="ttp-preset" data-time="12:00">12:00</button>
+        <button type="button" class="ttp-preset" data-time="14:00">14:00</button>
+        <button type="button" class="ttp-preset" data-time="18:00">18:00</button>
+        <button type="button" class="ttp-preset" data-time="20:00">20:00</button>
+      </div>
+      <div class="tp-cols">
+        <div class="tp-col">
+          <span class="tp-col-lbl">时</span>
+          <div class="tp-col-list ttp-list" id="ttpHours"></div>
+        </div>
+        <div class="tp-col">
+          <span class="tp-col-lbl">分</span>
+          <div class="tp-col-list ttp-list" id="ttpMins"></div>
+        </div>
+      </div>
+    </div>
+
     <!-- Elevated Frosted Calendar Card -->
     <section class="cal-card" id="calendarSection">
       <div class="cal-toolbar">
@@ -199,6 +319,7 @@
             <span id="monthTitle">----年 --月</span>
             <svg class="cal-title-chev" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 9 6 6 6-6"/></svg>
           </button>
+          <span class="cal-lunar-meta" id="monthLunarMeta"></span>
           <button type="button" class="today-pill hidden" id="backTodayBtn">今天</button>
         </div>
         <div class="cal-nav">
@@ -260,7 +381,7 @@
             <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
           </span>
           <input id="todoInput" type="text" maxlength="160" placeholder="记一条备忘或待办，回车保存" />
-          <input id="todoTime" type="text" maxlength="5" placeholder="09:30" class="todo-time-input hidden" title="可选时间，如 19:30" />
+          <input id="todoTime" type="text" maxlength="5" inputmode="numeric" placeholder="时间" class="todo-time-input hidden" title="可点选或直接输入，如 0930 / 14:30" />
           <button type="button" class="todo-time-toggle" id="todoTimeToggle" title="添加时间">
             <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
           </button>
@@ -593,7 +714,7 @@
               <span class="al-grid"><i></i><i class="on"></i><i></i><i></i><i></i><i></i></span>
             </span>
             <div class="about-meta">
-              <div class="about-name">简单日历 <span class="ver-badge" id="appVersion">v1.6.4</span> <button type="button" class="upd-pill" id="checkUpdateBtn" title="检查 GitHub Releases 更新">检查更新</button></div>
+              <div class="about-name">简单日历 <span class="ver-badge" id="appVersion">v1.6.5</span> <button type="button" class="upd-pill" id="checkUpdateBtn" title="检查 GitHub Releases 更新">检查更新</button></div>
               <div class="about-sub">silence · silencew2018@gmail.com</div>
             </div>
           </div>
@@ -648,8 +769,13 @@
     <div class="modal-backdrop hidden" id="quickCdBackdrop">
       <form class="quick-cd-modal" id="quickCdForm" autocomplete="off">
         <div class="qcd-head">
-          <span class="qcd-title">设为倒数日</span>
-          <span class="qcd-date-tag" id="qcdDateTag">12月24日</span>
+          <div class="upd-title-wrap">
+            <span class="qcd-title">设为倒数日</span>
+            <span class="qcd-date-tag" id="qcdDateTag">12月24日</span>
+          </div>
+          <button type="button" class="dd-icon-btn dd-close-btn" id="qcdCloseBtn" title="关闭 (Esc)" aria-label="关闭">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
         </div>
         <input id="qcdNameInput" type="text" maxlength="24" placeholder="如：平安夜 / 发薪日 / 纪念日" required />
         <div class="qcd-opts">
@@ -678,9 +804,11 @@
         <div class="qcd-head">
           <div class="upd-title-wrap">
             <span class="qcd-title" id="updModalTitle">发现新版本</span>
-            <span class="qcd-date-tag" id="updVerTag">v1.6.4</span>
+            <span class="qcd-date-tag" id="updVerTag">v1.6.5</span>
           </div>
-          <button type="button" class="icon-btn upd-close-btn" id="updCloseBtn" title="关闭">×</button>
+          <button type="button" class="dd-icon-btn dd-close-btn upd-close-btn" id="updCloseBtn" title="关闭" aria-label="关闭">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
         </div>
         <div class="upd-meta" id="updMeta"></div>
         <div class="upd-notes" id="updNotes"></div>

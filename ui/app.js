@@ -47,7 +47,13 @@
     tpTarget: null,
     tpHour: 9,
     tpMin: 0,
+    ttpTarget: null,
+    ttpHour: 9,
+    ttpMin: 0,
     ctxDay: null,
+    dayDetailOpen: false,
+    holidaysCollapsed: false,
+    holidaysShowAll: false,
     qcdDate: "",
     qcdColor: SWATCH_COLORS[0],
     viewYear: new Date().getFullYear(),
@@ -67,7 +73,7 @@
     clockTimer: null,
     update: null,
     updatePollTimer: null,
-    version: "1.6.4",
+    version: "1.6.5",
     selectedColor: SWATCH_COLORS[0],
     pickerYear: new Date().getFullYear(),
     pickerMode: "month",
@@ -391,7 +397,7 @@
     $("clockSecWrap").classList.toggle("hidden", state.settings.showSeconds === false);
     const showCd = state.settings.showCountdown !== false;
     $("calCountdownPill").classList.toggle("hidden", !showCd);
-    if (!showCd) $("countdownPopover").classList.add("hidden");
+    if (!showCd) { $("countdownPopover").classList.add("hidden"); syncPopoverBackdrop(); }
     $("pinBtn").classList.toggle("active", !!state.settings.pinned);
     $("pinBtn").title = state.settings.pinned ? "取消钉住" : "钉住窗口";
   }
@@ -430,6 +436,57 @@
     row.classList.toggle("single", (showWeather && !showWork) || (!showWeather && showWork));
   }
 
+  function alertIconSVG(size = 11) {
+    return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><path d="M12 9v4M12 17h.01"/></svg>`;
+  }
+
+  function formatAlertTime(raw) {
+    if (!raw) return "";
+    const m = /^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}:\d{2})/.exec(String(raw).trim());
+    if (!m) return String(raw).trim();
+    const datePart = `${m[1]}-${m[2]}-${m[3]}`;
+    if (datePart === localDateStr()) return `今天 ${m[4]}`;
+    return `${Number(m[2])}月${Number(m[3])}日 ${m[4]}`;
+  }
+
+  function formatClockHHMM(d) {
+    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  }
+
+  function renderWeatherTimestamp() {
+    const el = $("wpUpdated");
+    if (!el) return;
+    const w = state.weather;
+    if (!w) {
+      el.textContent = "等待获取天气数据";
+      el.classList.remove("is-stale");
+      return;
+    }
+    const parts = [];
+    if (w.observeTime) {
+      parts.push(`实况 ${formatAlertTime(w.observeTime).replace(/^今天\s+/, "")}`);
+    }
+    let stale = false;
+    if (w.updatedAt && !String(w.updatedAt).startsWith("0001-")) {
+      const dt = new Date(w.updatedAt);
+      if (!Number.isNaN(dt.getTime())) {
+        const diffMin = Math.floor((Date.now() - dt.getTime()) / 60000);
+        let rel = "刚刚";
+        if (diffMin >= 1 && diffMin < 60) rel = `${diffMin} 分钟前`;
+        else if (diffMin >= 60 && diffMin < 1440) rel = `${Math.floor(diffMin / 60)} 小时前`;
+        else if (diffMin >= 1440) rel = `${Math.floor(diffMin / 1440)} 天前`;
+        if (diffMin >= 60) stale = true;
+        const suffix = stale ? `${rel} · 建议刷新` : rel;
+        const timeStr = localDateStr(dt) === localDateStr()
+          ? formatClockHHMM(dt)
+          : `${dt.getMonth() + 1}月${dt.getDate()}日 ${formatClockHHMM(dt)}`;
+        parts.push(`更新于 ${timeStr}（${suffix}）`);
+      }
+    }
+    el.textContent = parts.join(" · ") || "暂无更新时间";
+    el.classList.toggle("is-stale", stale);
+  }
+
   function renderWeather() {
     const enabled = state.settings.weatherEnabled !== false;
     const w = state.weather;
@@ -441,7 +498,13 @@
 
     const iconKey = (w && w.icon) || "partly";
     const isHot = !!(w && w.temp >= 35);
-    card.className = `dash-card weather-card w-${iconKey}${isHot ? " w-hot" : ""}`;
+    const alerts = (w && Array.isArray(w.alerts)) ? w.alerts : [];
+    const topAlert = alerts.length > 0 ? alerts[0] : null;
+    const alertCls = topAlert ? ` w-alert-${topAlert.level}` : "";
+    card.className = `dash-card weather-card w-${iconKey}${isHot ? " w-hot" : ""}${alertCls}`;
+
+    const pillAlertEl = $("weatherPillAlert");
+    const pillAlertFullEl = $("weatherPillAlertFull");
 
     if (!w) {
       $("weatherPillIcon").innerHTML = weatherIconSVG("partly", 24);
@@ -451,8 +514,13 @@
       $("weatherPillRange").textContent = "";
       $("weatherPillAqi").className = "aqi-badge wc-aqi-dual hidden";
       $("weatherPillAqiFull").className = "aqi-badge hidden";
+      if (pillAlertEl) pillAlertEl.className = "alert-badge hidden wc-alert-dual";
+      if (pillAlertFullEl) pillAlertFullEl.className = "alert-badge hidden";
       $("weatherPillFeels").textContent = "";
       $("weatherPillStats").textContent = "";
+      const alertsBox = $("wpAlerts");
+      if (alertsBox) { alertsBox.innerHTML = ""; alertsBox.classList.add("hidden"); }
+      renderWeatherTimestamp();
       return;
     }
 
@@ -469,13 +537,33 @@
     const aqiFullEl = $("weatherPillAqiFull");
     if (w.aqi > 0 && w.aqiLevel > 0) {
       const aqiTxt = `${aqiShortName(w.aqiName)} ${w.aqi}`;
-      aqiEl.className = `aqi-badge wc-aqi-dual aqi-${w.aqiLevel}`;
+      aqiEl.className = topAlert
+        ? `aqi-badge wc-aqi-dual aqi-${w.aqiLevel} hidden`
+        : `aqi-badge wc-aqi-dual aqi-${w.aqiLevel}`;
       aqiEl.textContent = aqiTxt;
       aqiFullEl.className = `aqi-badge aqi-${w.aqiLevel}`;
       aqiFullEl.textContent = aqiTxt;
     } else {
       aqiEl.className = "aqi-badge wc-aqi-dual hidden";
       aqiFullEl.className = "aqi-badge hidden";
+    }
+
+    if (topAlert) {
+      const shortLvl = String(topAlert.levelName || "").replace("色", "");
+      const shortType = topAlert.type || "预警";
+      const extra = alerts.length > 1 ? ` +${alerts.length - 1}` : "";
+      const badgeHTML = `${alertIconSVG(10.5)}<span>${escapeHtml(shortType + shortLvl + extra)}</span>`;
+      if (pillAlertEl) {
+        pillAlertEl.className = `alert-badge wc-alert-dual alert-${topAlert.level}`;
+        pillAlertEl.innerHTML = badgeHTML;
+      }
+      if (pillAlertFullEl) {
+        pillAlertFullEl.className = `alert-badge alert-${topAlert.level}`;
+        pillAlertFullEl.innerHTML = badgeHTML;
+      }
+    } else {
+      if (pillAlertEl) pillAlertEl.className = "alert-badge hidden wc-alert-dual";
+      if (pillAlertFullEl) pillAlertFullEl.className = "alert-badge hidden";
     }
 
     $("weatherPillFeels").textContent = Number.isFinite(w.feelsLike) ? `体感 ${Math.round(w.feelsLike)}°` : "";
@@ -487,7 +575,40 @@
     // Popover details
     const wpEl = $("weatherPopover");
     const isWpHidden = wpEl.classList.contains("hidden");
-    wpEl.className = `popover weather-popover w-${iconKey}${isHot ? " w-hot" : ""}${isWpHidden ? " hidden" : ""}`;
+    wpEl.className = `popover weather-popover w-${iconKey}${isHot ? " w-hot" : ""}${alertCls}${isWpHidden ? " hidden" : ""}`;
+
+    const alertsBox = $("wpAlerts");
+    if (alertsBox) {
+      alertsBox.innerHTML = "";
+      if (alerts.length > 0) {
+        alertsBox.classList.remove("hidden");
+        alerts.forEach((al) => {
+          const item = document.createElement("div");
+          item.className = `wp-alert-card alert-${al.level || "yellow"}`;
+          const head = document.createElement("button");
+          head.type = "button";
+          head.className = "wp-alert-head";
+          const timeLbl = formatAlertTime(al.updateTime);
+          head.innerHTML = `${alertIconSVG(13)}<span class="wp-alert-title">${escapeHtml(al.title || `${al.type || ""}${al.levelName || ""}预警`)}</span>${timeLbl ? `<span class="wp-alert-time">${escapeHtml(timeLbl)}</span>` : ""}${al.detail ? `<svg class="wp-alert-chev" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg>` : ""}`;
+          item.appendChild(head);
+          if (al.detail) {
+            const detail = document.createElement("div");
+            detail.className = "wp-alert-detail";
+            detail.textContent = al.detail;
+            item.appendChild(detail);
+            head.addEventListener("click", (ev) => {
+              ev.stopPropagation();
+              item.classList.toggle("open");
+            });
+          } else {
+            head.style.cursor = "default";
+          }
+          alertsBox.appendChild(item);
+        });
+      } else {
+        alertsBox.classList.add("hidden");
+      }
+    }
 
     $("wpIcon").innerHTML = weatherIconSVG(w.icon, 26);
     $("wpTemp").textContent = `${Math.round(w.temp)}°`;
@@ -609,6 +730,7 @@
       b.addEventListener("click", () => switchWeatherCity(c));
       chips.appendChild(b);
     }
+    renderWeatherTimestamp();
   }
 
   function parseHMToSecs(hm) {
@@ -1181,13 +1303,37 @@
   function renderCountdownPopover() {
     updateCdDateButton();
 
-    // Upcoming statutory holidays + 除夕/春节
+    // Upcoming statutory holidays + 除夕/春节 (default to within 100 days, collapsible)
     const holListBox = $("upcomingHolidaysList");
     holListBox.innerHTML = "";
-    const holidays = (state.upcomingHolidays && state.upcomingHolidays.length > 0)
+    const allHolidays = (state.upcomingHolidays && state.upcomingHolidays.length > 0)
       ? state.upcomingHolidays
       : (state.countdown ? [state.countdown] : []);
-    holidays.forEach((h, hIdx) => {
+    const nearHolidays = allHolidays.filter((h) => h.kind === "in_holiday" || h.daysUntil <= 100);
+    const defaultHolidays = nearHolidays.length > 0 ? nearHolidays : allHolidays.slice(0, 1);
+    const visibleHolidays = state.holidaysShowAll ? allHolidays : defaultHolidays;
+    const extraCount = Math.max(0, allHolidays.length - defaultHolidays.length);
+
+    const foldBtn = $("cpHolFoldBtn");
+    if (foldBtn) {
+      foldBtn.classList.toggle("collapsed", state.holidaysCollapsed);
+      foldBtn.setAttribute("aria-expanded", String(!state.holidaysCollapsed));
+    }
+    const countEl = $("cpHolCount");
+    if (countEl) {
+      countEl.textContent = state.holidaysCollapsed ? `${defaultHolidays.length} 项` : String(visibleHolidays.length);
+    }
+    const moreBtn = $("cpHolMoreBtn");
+    if (moreBtn) {
+      const showMoreBtn = !state.holidaysCollapsed && extraCount > 0;
+      moreBtn.classList.toggle("hidden", !showMoreBtn);
+      if (showMoreBtn) {
+        moreBtn.textContent = state.holidaysShowAll ? "仅看100天内" : `展开更多 (+${extraCount})`;
+      }
+    }
+    holListBox.classList.toggle("hidden", state.holidaysCollapsed);
+
+    visibleHolidays.forEach((h, hIdx) => {
       const row = document.createElement("button");
       row.type = "button";
       row.className = "cd-hol-row";
@@ -1221,6 +1367,7 @@
       row.addEventListener("click", () => {
         if (h.startDate) {
           $("countdownPopover").classList.add("hidden");
+          syncPopoverBackdrop();
           selectDate(h.startDate, true);
         }
       });
@@ -1257,6 +1404,7 @@
       main.append(name, dtLbl);
       main.addEventListener("click", () => {
         $("countdownPopover").classList.add("hidden");
+        syncPopoverBackdrop();
         selectDate(it.targetDate, true);
       });
 
@@ -1338,6 +1486,8 @@
     const mv = state.monthData;
     if (!mv) return;
     $("monthTitle").textContent = `${mv.year}年 ${mv.month}月`;
+    const refDay = mv.days.find((d) => d.inMonth && d.day === 15) || mv.days.find((d) => d.inMonth) || mv.days[0];
+    $("monthLunarMeta").textContent = refDay ? `${refDay.ganZhiYear}${refDay.shengXiao}年 · ${refDay.lunarMonth}` : "";
     const todayStr = localDateStr();
     const isCurrentMonth = state.today && mv.year === state.today.year && mv.month === state.today.month;
     $("backTodayBtn").classList.toggle("hidden", isCurrentMonth && state.selectedDate === todayStr);
@@ -1383,7 +1533,14 @@
         btn.appendChild(countBadge);
       }
 
-      btn.addEventListener("click", () => selectDate(d.date, !d.inMonth));
+      btn.addEventListener("click", async (e) => {
+        const wasSelected = d.date === state.selectedDate;
+        const hasItems = (Array.isArray(d.events) && d.events.length > 0) || (Array.isArray(d.todos) && d.todos.length > 0);
+        const shouldOpen = wasSelected || (!state.settings.agendaExpanded && hasItems);
+        if (shouldOpen) e.stopPropagation();
+        await selectDate(d.date, !d.inMonth);
+        if (shouldOpen) openDayDetailPopover();
+      });
       btn.addEventListener("contextmenu", (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -1402,6 +1559,235 @@
   function getSelectedDayObj() {
     if (!state.monthData) return null;
     return state.monthData.days.find((d) => d.date === state.selectedDate) || null;
+  }
+
+  function renderEventListInto(container, events) {
+    container.innerHTML = "";
+    for (const ev of events) {
+      const card = document.createElement("div");
+      card.className = "event-card";
+      card.style.setProperty("--ev-color", ev.color || "var(--accent)");
+      const top = document.createElement("div");
+      top.className = "event-top";
+      const tm = document.createElement("span");
+      tm.className = "event-time";
+      tm.textContent = ev.allDay ? "全天" : (ev.startTime || "—");
+      const title = document.createElement("span");
+      title.className = "event-title";
+      title.textContent = ev.title;
+      const tag = document.createElement("span");
+      tag.className = "event-sub-tag";
+      tag.textContent = ev.subscriptionName;
+      top.append(tm, title, tag);
+      card.appendChild(top);
+      const hasDetail = !!(ev.location || ev.description || (ev.endTime && ev.endTime !== ev.startTime) || ev.multiDay);
+      if (state.expandedEventIds.has(ev.id) && hasDetail) {
+        const extra = document.createElement("div");
+        extra.className = "event-extra";
+        const lines = [];
+        if (ev.multiDay) lines.push(`${ev.startDate} 至 ${ev.endDate}`);
+        else if (!ev.allDay && ev.endTime) lines.push(`${ev.startTime} - ${ev.endTime}`);
+        if (ev.location) lines.push(`📍 ${ev.location}`);
+        if (ev.description) lines.push(ev.description);
+        extra.textContent = lines.join("\n");
+        card.appendChild(extra);
+      }
+      if (hasDetail) {
+        card.addEventListener("click", () => {
+          if (state.expandedEventIds.has(ev.id)) state.expandedEventIds.delete(ev.id);
+          else state.expandedEventIds.add(ev.id);
+          renderAgenda();
+        });
+      }
+      container.appendChild(card);
+    }
+  }
+
+  function renderTodoListInto(container, todos) {
+    container.innerHTML = "";
+    for (const t of todos) {
+      const row = document.createElement("div");
+      row.className = `todo-item ${t.done ? "done" : ""}`;
+      const check = document.createElement("button");
+      check.type = "button";
+      check.className = "todo-check";
+      if (t.done) check.innerHTML = `<svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="m20 6-11 11-5-5"/></svg>`;
+      check.addEventListener("click", () => toggleTodoDone(t));
+      row.appendChild(check);
+
+      const content = document.createElement("div");
+      content.className = "todo-content";
+      if (t.time) {
+        const tb = document.createElement("span");
+        tb.className = "todo-time-badge";
+        tb.textContent = t.time;
+        content.appendChild(tb);
+      }
+      const txt = document.createElement("span");
+      txt.className = "todo-text";
+      txt.textContent = t.text;
+      txt.title = "点击编辑";
+      txt.addEventListener("click", () => startInlineEdit(content, txt, t));
+      content.appendChild(txt);
+      row.appendChild(content);
+
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "todo-del";
+      del.textContent = "×";
+      del.addEventListener("click", () => deleteTodo(t.id));
+      row.appendChild(del);
+      container.appendChild(row);
+    }
+  }
+
+  function formatRelativeDayLabel(dateStr) {
+    const now = new Date();
+    const todayZero = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const targetZero = parseDateStr(dateStr);
+    const diff = Math.round((targetZero - todayZero) / 86400000);
+    if (diff === 0) return { text: "今天", isToday: true };
+    if (diff === 1) return { text: "明天", isToday: false };
+    if (diff === 2) return { text: "后天", isToday: false };
+    if (diff === -1) return { text: "昨天", isToday: false };
+    if (diff === -2) return { text: "前天", isToday: false };
+    return { text: diff > 0 ? `${diff} 天后` : `${-diff} 天前`, isToday: false };
+  }
+
+  function renderDayDetailPopover() {
+    const d = getSelectedDayObj();
+    if (!d) return;
+    const pop = $("dayDetailPopover");
+    pop.classList.toggle("is-today", !!d.isToday);
+    pop.classList.toggle("is-rest-day", !!(d.holiday && d.holiday.isOffDay));
+
+    $("ddDayNum").textContent = String(d.day);
+    $("ddTitle").textContent = `${d.year}年${d.month}月${d.day}日 ${WEEKDAYS_CN[d.weekday] || ""}`.trim();
+
+    const rel = formatRelativeDayLabel(d.date);
+    const relEl = $("ddRelPill");
+    relEl.textContent = rel.text;
+    relEl.className = `dd-rel-pill${rel.isToday ? " is-today" : ""}`;
+
+    $("ddLunar").textContent = `${d.ganZhiYear}${d.shengXiao}年 ${d.lunarMonth}${d.lunarDay}`;
+
+    const strip = $("ddMetaStrip");
+    strip.innerHTML = "";
+    const addTag = (cls, text, iconHtml = "") => {
+      const tag = document.createElement("span");
+      tag.className = `dd-tag${cls ? ` ${cls}` : ""}`;
+      if (iconHtml) {
+        const iconSpan = document.createElement("span");
+        iconSpan.style.display = "inline-flex";
+        iconSpan.style.lineHeight = "0";
+        iconSpan.innerHTML = iconHtml;
+        tag.appendChild(iconSpan);
+      }
+      const txt = document.createElement("span");
+      txt.textContent = text;
+      tag.appendChild(txt);
+      strip.appendChild(tag);
+    };
+
+    const holName = d.holiday ? d.holiday.name : "";
+    if (d.holiday) {
+      addTag(
+        d.holiday.isOffDay ? "is-rest" : "is-work",
+        d.holiday.isOffDay ? `${d.holiday.name} · 法定放假` : `${d.holiday.name} · 调休上班`,
+      );
+    }
+    if (d.jieQi) {
+      addTag("is-jieqi", `节气 · ${d.jieQi}`);
+    }
+    if (Array.isArray(d.festivals) && d.festivals.length > 0) {
+      const seen = new Set();
+      if (holName) seen.add(holName);
+      for (const f of d.festivals) {
+        if (!f || seen.has(f)) continue;
+        seen.add(f);
+        addTag("is-festival", f);
+      }
+    }
+    if (state.settings.weatherEnabled !== false && state.weather && Array.isArray(state.weather.daily)) {
+      const fc = state.weather.daily.find((item) => item && item.date === d.date);
+      if (fc) {
+        const tempTxt = `${Math.round(fc.tempMin)}°–${Math.round(fc.tempMax)}°`;
+        addTag("is-weather", `${fc.text || ""} ${tempTxt}`.trim(), weatherIconSVG(fc.icon, 13));
+      }
+    }
+    strip.classList.toggle("hidden", strip.children.length === 0);
+
+    const events = d.events || [];
+    const todos = d.todos || [];
+    const activeTodoCount = todos.filter((t) => !t.done).length;
+    const doneTodoCount = todos.length - activeTodoCount;
+
+    $("ddEventsBlock").classList.toggle("hidden", events.length === 0);
+    $("ddEventsCount").textContent = String(events.length);
+    renderEventListInto($("ddEventsList"), events);
+
+    $("ddTodosBlock").classList.toggle("hidden", todos.length === 0);
+    $("ddTodosCount").textContent = doneTodoCount > 0 ? `${activeTodoCount}/${todos.length}` : String(todos.length);
+    $("ddClearDoneBtn").classList.toggle("hidden", doneTodoCount === 0);
+    renderTodoListInto($("ddTodosList"), todos);
+
+    $("ddEmptyHint").classList.toggle("hidden", events.length > 0 || todos.length > 0);
+  }
+
+  function setDdTimeInputVisible(show) {
+    $("ddTodoTime").classList.toggle("hidden", !show);
+    $("ddTodoTimeToggle").classList.toggle("active", show);
+    if (show) $("ddTodoTime").focus();
+  }
+
+  function syncPopoverBackdrop() {
+    const anyOpen = !$("weatherPopover").classList.contains("hidden")
+      || !$("countdownPopover").classList.contains("hidden")
+      || !$("dayDetailPopover").classList.contains("hidden");
+    $("popoverBackdrop").classList.toggle("hidden", !anyOpen);
+  }
+
+  function closeAllPopovers() {
+    closeTodoTimePicker();
+    closeDayDetailPopover();
+    setWeatherCityPickerOpen(false);
+    closeDatePicker();
+    $("weatherPopover").classList.add("hidden");
+    $("countdownPopover").classList.add("hidden");
+    syncPopoverBackdrop();
+  }
+
+  function openDayDetailPopover() {
+    closeTodoTimePicker();
+    closeYMPopover();
+    closeDayContextMenu();
+    setWeatherCityPickerOpen(false);
+    $("weatherPopover").classList.add("hidden");
+    $("countdownPopover").classList.add("hidden");
+    closeDatePicker();
+
+    const dd = $("dayDetailPopover");
+    const calRect = $("calendarSection").getBoundingClientRect();
+    const appRect = $("app").getBoundingClientRect();
+    const topPx = Math.round(calRect.top - appRect.top);
+    const maxH = Math.max(260, Math.round(appRect.height - topPx - 12));
+    dd.style.top = `${topPx}px`;
+    dd.style.maxHeight = `${maxH}px`;
+
+    state.dayDetailOpen = true;
+    renderDayDetailPopover();
+    dd.classList.remove("hidden");
+    syncPopoverBackdrop();
+  }
+
+  function closeDayDetailPopover() {
+    if (state.ttpTarget === "detail") closeTodoTimePicker();
+    state.dayDetailOpen = false;
+    $("dayDetailPopover").classList.add("hidden");
+    $("ddTodoInput").value = "";
+    $("ddTodoTime").value = "";
+    setDdTimeInputVisible(false);
+    syncPopoverBackdrop();
   }
 
   function renderAgenda() {
@@ -1451,89 +1837,17 @@
 
     $("eventsBlock").classList.toggle("hidden", events.length === 0);
     $("eventsCount").textContent = events.length;
-    const evList = $("eventsList");
-    evList.innerHTML = "";
-    for (const ev of events) {
-      const card = document.createElement("div");
-      card.className = "event-card";
-      card.style.setProperty("--ev-color", ev.color || "var(--accent)");
-      const top = document.createElement("div");
-      top.className = "event-top";
-      const tm = document.createElement("span");
-      tm.className = "event-time";
-      tm.textContent = ev.allDay ? "全天" : (ev.startTime || "—");
-      const title = document.createElement("span");
-      title.className = "event-title";
-      title.textContent = ev.title;
-      const tag = document.createElement("span");
-      tag.className = "event-sub-tag";
-      tag.textContent = ev.subscriptionName;
-      top.append(tm, title, tag);
-      card.appendChild(top);
-      const hasDetail = !!(ev.location || ev.description || (ev.endTime && ev.endTime !== ev.startTime) || ev.multiDay);
-      if (state.expandedEventIds.has(ev.id) && hasDetail) {
-        const extra = document.createElement("div");
-        extra.className = "event-extra";
-        const lines = [];
-        if (ev.multiDay) lines.push(`${ev.startDate} 至 ${ev.endDate}`);
-        else if (!ev.allDay && ev.endTime) lines.push(`${ev.startTime} - ${ev.endTime}`);
-        if (ev.location) lines.push(`📍 ${ev.location}`);
-        if (ev.description) lines.push(ev.description);
-        extra.textContent = lines.join("\n");
-        card.appendChild(extra);
-      }
-      if (hasDetail) {
-        card.addEventListener("click", () => {
-          if (state.expandedEventIds.has(ev.id)) state.expandedEventIds.delete(ev.id);
-          else state.expandedEventIds.add(ev.id);
-          renderAgenda();
-        });
-      }
-      evList.appendChild(card);
-    }
+    renderEventListInto($("eventsList"), events);
 
     $("todosBlock").classList.toggle("hidden", todos.length === 0);
     $("todosCount").textContent = doneTodoCount > 0 ? `${activeTodoCount}/${todos.length}` : `${todos.length}`;
     $("clearDoneBtn").classList.toggle("hidden", doneTodoCount === 0);
-
-    const todoList = $("todosList");
-    todoList.innerHTML = "";
-    for (const t of todos) {
-      const row = document.createElement("div");
-      row.className = `todo-item ${t.done ? "done" : ""}`;
-      const check = document.createElement("button");
-      check.type = "button";
-      check.className = "todo-check";
-      if (t.done) check.innerHTML = `<svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="m20 6-11 11-5-5"/></svg>`;
-      check.addEventListener("click", () => toggleTodoDone(t));
-      row.appendChild(check);
-
-      const content = document.createElement("div");
-      content.className = "todo-content";
-      if (t.time) {
-        const tb = document.createElement("span");
-        tb.className = "todo-time-badge";
-        tb.textContent = t.time;
-        content.appendChild(tb);
-      }
-      const txt = document.createElement("span");
-      txt.className = "todo-text";
-      txt.textContent = t.text;
-      txt.title = "点击编辑";
-      txt.addEventListener("click", () => startInlineEdit(content, txt, t));
-      content.appendChild(txt);
-      row.appendChild(content);
-
-      const del = document.createElement("button");
-      del.type = "button";
-      del.className = "todo-del";
-      del.textContent = "×";
-      del.addEventListener("click", () => deleteTodo(t.id));
-      row.appendChild(del);
-      todoList.appendChild(row);
-    }
+    renderTodoListInto($("todosList"), todos);
 
     $("emptyDayHint").classList.toggle("hidden", events.length > 0 || todos.length > 0);
+    if (state.dayDetailOpen && !$("dayDetailPopover").classList.contains("hidden")) {
+      renderDayDetailPopover();
+    }
   }
 
   function startInlineEdit(_row, txtEl, todo) {
@@ -1776,8 +2090,10 @@
   function setWeatherCityPickerOpen(open) {
     const box = $("wpCityPicker");
     const btn = $("wpCityBtn");
+    const details = $("wpDetails");
     if (!box || !btn) return;
     box.classList.toggle("hidden", !open);
+    if (details) details.classList.toggle("hidden", !!open);
     btn.classList.toggle("open", !!open);
     btn.setAttribute("aria-expanded", String(!!open));
     if (!open) {
@@ -1790,13 +2106,11 @@
 
   function resetToDefaultView(instant = false) {
     state.expandedEventIds.clear();
+    state.holidaysShowAll = false;
     closeQuickCountdownModal();
     closeDayContextMenu();
+    closeAllPopovers();
     closeTimePicker();
-    closeDatePicker();
-    setWeatherCityPickerOpen(false);
-    $("countdownPopover").classList.add("hidden");
-    $("weatherPopover").classList.add("hidden");
     $("ymPopover").classList.add("hidden");
     $("monthPickerBtn").classList.remove("open");
     state.pickerMode = "month";
@@ -1923,7 +2237,7 @@
     state.weather = data.weather || null;
     state.timeSync = data.timeSync || null;
     state.update = data.update || null;
-    state.version = data.version || "1.6.4";
+    state.version = data.version || "1.6.5";
     $("appVersion").textContent = `v${state.version}`;
     renderSettingsControls();
     renderSubscriptions();
@@ -2144,34 +2458,225 @@
   }
 
   function normalizeTodoTime(raw) {
-    const s = raw.trim().replaceAll("：", ":");
+    const s = String(raw || "").trim().replaceAll("：", ":").replaceAll(".", ":").replace(/\s+/g, ":");
     if (!s) return "";
-    const m = /^(\d{1,2}):(\d{1,2})$/.exec(s);
-    if (!m) return null;
-    const hh = Number(m[1]), mm = Number(m[2]);
-    if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
+    let hh = -1;
+    let mm = -1;
+    let m = /^(\d{1,2}):(\d{1,2})$/.exec(s);
+    if (m) {
+      hh = Number(m[1]);
+      mm = Number(m[2]);
+    } else if (/^\d{1,2}$/.test(s)) {
+      hh = Number(s);
+      mm = 0;
+    } else if (/^\d{3}$/.test(s)) {
+      hh = Number(s.slice(0, 1));
+      mm = Number(s.slice(1));
+    } else if (/^\d{4}$/.test(s)) {
+      hh = Number(s.slice(0, 2));
+      mm = Number(s.slice(2));
+    } else {
+      return null;
+    }
+    if (!Number.isInteger(hh) || !Number.isInteger(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
     return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
   }
 
-  async function submitTodo() {
-    const text = $("todoInput").value.trim();
-    if (!text) return;
-    const normTime = normalizeTodoTime($("todoTime").value);
-    if (normTime === null) { showToast("时间格式请填如 09:30 或 19:00", true); return; }
+  function getTtpRefs(target) {
+    if (target === "detail") {
+      return {
+        form: $("ddTodoForm"),
+        input: $("ddTodoInput"),
+        timeInput: $("ddTodoTime"),
+        toggle: $("ddTodoTimeToggle"),
+      };
+    }
+    return {
+      form: $("todoForm"),
+      input: $("todoInput"),
+      timeInput: $("todoTime"),
+      toggle: $("todoTimeToggle"),
+    };
+  }
+
+  function defaultNextHalfHour() {
+    const now = new Date();
+    const total = (Math.floor((now.getHours() * 60 + now.getMinutes() + 30) / 30) * 30) % 1440;
+    return { h: Math.floor(total / 60), m: total % 60 };
+  }
+
+  function highlightTodoTimePicker() {
+    const hm = formatHM(state.ttpHour, state.ttpMin);
+    $("ttpPreview").textContent = hm;
+    document.querySelectorAll("#ttpHours .tp-opt").forEach((b) => {
+      b.classList.toggle("active", Number(b.dataset.val) === state.ttpHour);
+    });
+    document.querySelectorAll("#ttpMins .tp-opt").forEach((b) => {
+      b.classList.toggle("active", Number(b.dataset.val) === state.ttpMin);
+    });
+    document.querySelectorAll("#ttpPresets .ttp-preset").forEach((b) => {
+      b.classList.toggle("active", b.dataset.time === hm);
+    });
+  }
+
+  function applyTodoTimeSelection(h, m, closeAfter = false) {
+    const target = state.ttpTarget;
+    state.ttpHour = h;
+    state.ttpMin = m;
+    const hm = formatHM(h, m);
+    if (target) {
+      const refs = getTtpRefs(target);
+      refs.timeInput.value = hm;
+      refs.timeInput.classList.remove("hidden");
+      refs.toggle.classList.add("active");
+    }
+    highlightTodoTimePicker();
+    if (closeAfter && target) {
+      const refs = getTtpRefs(target);
+      closeTodoTimePicker();
+      refs.input.focus();
+    }
+  }
+
+  function buildTodoTimePickerLists() {
+    const hBox = $("ttpHours");
+    if (hBox.children.length === 0) {
+      for (let h = 0; h < 24; h++) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "tp-opt";
+        b.dataset.val = String(h);
+        b.textContent = String(h).padStart(2, "0");
+        b.addEventListener("click", () => applyTodoTimeSelection(h, state.ttpMin, false));
+        hBox.appendChild(b);
+      }
+    }
+    const mBox = $("ttpMins");
+    if (mBox.children.length === 0) {
+      for (let m = 0; m < 60; m += 5) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "tp-opt";
+        b.dataset.val = String(m);
+        b.textContent = String(m).padStart(2, "0");
+        b.addEventListener("click", () => applyTodoTimeSelection(state.ttpHour, m, false));
+        mBox.appendChild(b);
+      }
+    }
+  }
+
+  function positionTodoTimePicker(target) {
+    const picker = $("todoTimePicker");
+    const refs = getTtpRefs(target);
+    const formRect = refs.form.getBoundingClientRect();
+    const appRect = $("app").getBoundingClientRect();
+    const pW = picker.offsetWidth || 238;
+    const pH = picker.offsetHeight || 220;
+    let left = formRect.right - appRect.left - pW;
+    left = Math.max(10, Math.min(appRect.width - pW - 10, left));
+    let top = formRect.bottom - appRect.top + 6;
+    if (top + pH > appRect.height - 10) {
+      top = Math.max(10, formRect.top - appRect.top - pH - 6);
+    }
+    picker.style.left = `${Math.round(left)}px`;
+    picker.style.top = `${Math.round(top)}px`;
+  }
+
+  function openTodoTimePicker(target) {
+    const picker = $("todoTimePicker");
+    if (state.ttpTarget === target && !picker.classList.contains("hidden")) {
+      closeTodoTimePicker();
+      return;
+    }
+    buildTodoTimePickerLists();
+    state.ttpTarget = target;
+    const refs = getTtpRefs(target);
+    const parsed = normalizeTodoTime(refs.timeInput.value);
+    if (parsed) {
+      const [h, m] = parsed.split(":").map(Number);
+      state.ttpHour = h;
+      state.ttpMin = m;
+    } else {
+      const def = defaultNextHalfHour();
+      state.ttpHour = def.h;
+      state.ttpMin = def.m;
+    }
+    refs.timeInput.classList.remove("hidden");
+    refs.toggle.classList.add("active");
+    highlightTodoTimePicker();
+    picker.classList.remove("hidden");
+    positionTodoTimePicker(target);
+    requestAnimationFrame(() => {
+      scrollOptionToCenter($("ttpHours"), ".tp-opt.active");
+      scrollOptionToCenter($("ttpMins"), ".tp-opt.active");
+    });
+  }
+
+  function closeTodoTimePicker() {
+    const picker = $("todoTimePicker");
+    if (picker) picker.classList.add("hidden");
+    if (state.ttpTarget) {
+      const refs = getTtpRefs(state.ttpTarget);
+      if (!refs.timeInput.value.trim()) {
+        refs.timeInput.classList.add("hidden");
+        refs.toggle.classList.remove("active");
+      }
+    }
+    state.ttpTarget = null;
+  }
+
+  function clearTodoTime(target) {
+    if (!target) { closeTodoTimePicker(); return; }
+    const refs = getTtpRefs(target);
+    refs.timeInput.value = "";
+    refs.timeInput.classList.add("hidden");
+    refs.toggle.classList.remove("active");
+    state.ttpTarget = null;
+    $("todoTimePicker").classList.add("hidden");
+    refs.input.focus();
+  }
+
+  async function createTodoForSelectedDate(rawText, rawTime) {
+    const text = rawText.trim();
+    if (!text) return false;
+    const normTime = normalizeTodoTime(rawTime);
+    if (normTime === null) { showToast("请输入有效时间，如 09:30 或 1430", true); return false; }
     try {
       await api("/api/todos", {
         method: "POST",
         body: JSON.stringify({ date: state.selectedDate || localDateStr(), text, time: normTime }),
       });
+      await loadMonth(state.viewYear, state.viewMonth);
+      showToast("已添加待办");
+      return true;
+    } catch (err) {
+      showToast(err.message, true);
+      return false;
+    }
+  }
+
+  async function submitTodo() {
+    const ok = await createTodoForSelectedDate($("todoInput").value, $("todoTime").value);
+    if (ok) {
+      closeTodoTimePicker();
       $("todoInput").value = "";
       $("todoTime").value = "";
       setTimeInputVisible(false);
-      await loadMonth(state.viewYear, state.viewMonth);
-      showToast("已添加待办");
-    } catch (err) { showToast(err.message, true); }
+    }
+  }
+
+  async function submitDayDetailTodo() {
+    const ok = await createTodoForSelectedDate($("ddTodoInput").value, $("ddTodoTime").value);
+    if (ok) {
+      closeTodoTimePicker();
+      $("ddTodoInput").value = "";
+      $("ddTodoTime").value = "";
+      setDdTimeInputVisible(false);
+    }
   }
 
   async function jumpToToday() {
+    closeTodoTimePicker();
     const todayStr = localDateStr();
     const now = new Date();
     state.selectedDate = todayStr;
@@ -2194,11 +2699,9 @@
 
   function openDayContextMenu(e, dayObj, cellEl) {
     closeDayContextMenu();
+    closeAllPopovers();
     closeYMPopover();
-    $("weatherPopover").classList.add("hidden");
-    $("countdownPopover").classList.add("hidden");
     closeTimePicker();
-    closeDatePicker();
 
     state.ctxDay = dayObj;
     if (cellEl) cellEl.classList.add("is-ctx-target");
@@ -2292,19 +2795,92 @@
   function bindEvents() {
     $("todayJumpHeader").addEventListener("click", jumpToToday);
     $("backTodayBtn").addEventListener("click", jumpToToday);
-    $("prevMonthBtn").addEventListener("click", () => { closeYMPopover(); loadMonth(state.viewYear, state.viewMonth - 1, true); });
-    $("nextMonthBtn").addEventListener("click", () => { closeYMPopover(); loadMonth(state.viewYear, state.viewMonth + 1, true); });
+    $("prevMonthBtn").addEventListener("click", () => { closeYMPopover(); closeTodoTimePicker(); closeDayDetailPopover(); loadMonth(state.viewYear, state.viewMonth - 1, true); });
+    $("nextMonthBtn").addEventListener("click", () => { closeYMPopover(); closeTodoTimePicker(); closeDayDetailPopover(); loadMonth(state.viewYear, state.viewMonth + 1, true); });
 
-    $("agendaToggleBtn").addEventListener("click", () => setAgendaExpanded(!state.settings.agendaExpanded, false));
-    $("agendaBarLeft").addEventListener("click", () => setAgendaExpanded(!state.settings.agendaExpanded, false));
-    $("agendaQuickAddBtn").addEventListener("click", (e) => { e.stopPropagation(); setAgendaExpanded(true, true); });
+    $("agendaToggleBtn").addEventListener("click", () => { closeTodoTimePicker(); closeDayDetailPopover(); setAgendaExpanded(!state.settings.agendaExpanded, false); });
+    $("agendaBarLeft").addEventListener("click", () => { closeTodoTimePicker(); closeDayDetailPopover(); setAgendaExpanded(!state.settings.agendaExpanded, false); });
+    $("agendaQuickAddBtn").addEventListener("click", (e) => { e.stopPropagation(); closeTodoTimePicker(); closeDayDetailPopover(); setAgendaExpanded(true, true); });
     $("clearDoneBtn").addEventListener("click", clearCompletedTodos);
+
+    // Floating todo time picker interactions
+    $("todoTimePicker").addEventListener("click", (e) => e.stopPropagation());
+    $("ttpDoneBtn").addEventListener("click", () => applyTodoTimeSelection(state.ttpHour, state.ttpMin, true));
+    $("ttpClearBtn").addEventListener("click", () => clearTodoTime(state.ttpTarget));
+    document.querySelectorAll("#ttpPresets .ttp-preset").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const [h, m] = (btn.dataset.time || "09:00").split(":").map(Number);
+        applyTodoTimeSelection(h, m, true);
+      });
+    });
+
+    // Frosted backdrop click dismisses floating popovers without clicking through
+    $("popoverBackdrop").addEventListener("click", (e) => {
+      e.stopPropagation();
+      closeAllPopovers();
+    });
+
+    // Day detail popover interactions (stop propagation so inline DOM updates never trigger outside-click dismiss)
+    $("dayDetailPopover").addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (!$("todoTimePicker").classList.contains("hidden") && !$("ddTodoForm").contains(e.target)) {
+        closeTodoTimePicker();
+      }
+    });
+    $("weatherPopover").addEventListener("click", (e) => e.stopPropagation());
+    $("countdownPopover").addEventListener("click", (e) => e.stopPropagation());
+    $("wpCloseBtn").addEventListener("click", closeAllPopovers);
+    $("cpCloseBtn").addEventListener("click", closeAllPopovers);
+    $("qcdCloseBtn").addEventListener("click", closeQuickCountdownModal);
+    $("cpHolFoldBtn").addEventListener("click", () => {
+      state.holidaysCollapsed = !state.holidaysCollapsed;
+      renderCountdownPopover();
+    });
+    $("cpHolMoreBtn").addEventListener("click", () => {
+      state.holidaysShowAll = !state.holidaysShowAll;
+      renderCountdownPopover();
+    });
+    $("ddCloseBtn").addEventListener("click", closeDayDetailPopover);
+    $("ddCountdownBtn").addEventListener("click", () => {
+      const d = getSelectedDayObj();
+      if (d) openQuickCountdownModal(d);
+    });
+    $("ddCopyBtn").addEventListener("click", () => {
+      const d = getSelectedDayObj();
+      if (d) copyDaySummary(d);
+    });
+    $("ddClearDoneBtn").addEventListener("click", clearCompletedTodos);
+    $("ddTodoTimeToggle").addEventListener("click", (e) => {
+      e.stopPropagation();
+      openTodoTimePicker("detail");
+    });
+    $("ddTodoTime").addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (state.ttpTarget !== "detail") openTodoTimePicker("detail");
+    });
+    $("ddTodoTime").addEventListener("input", () => {
+      const parsed = normalizeTodoTime($("ddTodoTime").value);
+      if (parsed && state.ttpTarget === "detail") {
+        const [h, m] = parsed.split(":").map(Number);
+        state.ttpHour = h;
+        state.ttpMin = m;
+        highlightTodoTimePicker();
+      }
+    });
+    $("ddTodoTime").addEventListener("blur", () => {
+      const raw = $("ddTodoTime").value.trim();
+      const parsed = normalizeTodoTime(raw);
+      if (raw && parsed) $("ddTodoTime").value = parsed;
+    });
+    $("ddTodoForm").addEventListener("submit", (e) => { e.preventDefault(); submitDayDetailTodo(); });
+    const onDdTodoKeyDown = (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submitDayDetailTodo(); } };
+    $("ddTodoInput").addEventListener("keydown", onDdTodoKeyDown);
+    $("ddTodoTime").addEventListener("keydown", onDdTodoKeyDown);
 
     // Popovers mutual exclusion
     $("monthPickerBtn").addEventListener("click", (e) => {
       e.stopPropagation();
-      $("weatherPopover").classList.add("hidden");
-      $("countdownPopover").classList.add("hidden");
+      closeAllPopovers();
       const pop = $("ymPopover");
       if (pop.classList.contains("hidden")) {
         state.pickerYear = state.viewYear;
@@ -2357,10 +2933,13 @@
     $("weatherPill").addEventListener("click", (e) => {
       e.stopPropagation();
       closeYMPopover();
+      closeTodoTimePicker();
+      closeDayDetailPopover();
       $("countdownPopover").classList.add("hidden");
       const willOpen = $("weatherPopover").classList.contains("hidden");
       if (!willOpen) setWeatherCityPickerOpen(false);
       else {
+        renderWeatherTimestamp();
         const pillRect = $("weatherPill").getBoundingClientRect();
         const appRect = $("app").getBoundingClientRect();
         const topPx = Math.round(pillRect.bottom - appRect.top + 6);
@@ -2369,6 +2948,7 @@
         wp.style.maxHeight = `${Math.max(240, Math.round(appRect.height - topPx - 14))}px`;
       }
       $("weatherPopover").classList.toggle("hidden", !willOpen);
+      syncPopoverBackdrop();
     });
     $("wpCityBtn").addEventListener("click", (e) => {
       e.stopPropagation();
@@ -2386,6 +2966,8 @@
     $("calCountdownPill").addEventListener("click", (e) => {
       e.stopPropagation();
       closeYMPopover();
+      closeTodoTimePicker();
+      closeDayDetailPopover();
       $("weatherPopover").classList.add("hidden");
       closeDayContextMenu();
       const pop = $("countdownPopover");
@@ -2401,13 +2983,12 @@
         closeDatePicker();
         pop.classList.add("hidden");
       }
+      syncPopoverBackdrop();
     });
 
     $("countdownCard").addEventListener("click", () => {
-      closeDatePicker();
       closeYMPopover();
-      $("weatherPopover").classList.add("hidden");
-      $("countdownPopover").classList.add("hidden");
+      closeAllPopovers();
       closeDayContextMenu();
       state.collapsedBeforeDrawer = !state.settings.agendaExpanded;
       if (state.collapsedBeforeDrawer) setAgendaExpanded(true, false);
@@ -2570,21 +3151,29 @@
     document.addEventListener("click", (e) => {
       const ctx = $("dayContextMenu");
       if (!ctx.classList.contains("hidden") && !ctx.contains(e.target)) closeDayContextMenu();
+      const dd = $("dayDetailPopover");
+      if (!dd.classList.contains("hidden") && !dd.contains(e.target) && !$("quickCdBackdrop").contains(e.target)) closeDayDetailPopover();
       const ym = $("ymPopover");
       if (!ym.classList.contains("hidden") && !ym.contains(e.target) && !$("monthPickerBtn").contains(e.target)) closeYMPopover();
       const wp = $("weatherPopover");
       if (!wp.classList.contains("hidden") && !wp.contains(e.target) && !$("weatherPill").contains(e.target)) {
         setWeatherCityPickerOpen(false);
         wp.classList.add("hidden");
+        syncPopoverBackdrop();
       }
       const cp = $("countdownPopover");
       if (!cp.classList.contains("hidden") && !cp.contains(e.target) && !$("calCountdownPill").contains(e.target)) {
         closeDatePicker();
         cp.classList.add("hidden");
+        syncPopoverBackdrop();
       }
       const tp = $("wkTimePicker");
       if (!tp.classList.contains("hidden") && !tp.contains(e.target) && !$("wkStartBtn").contains(e.target) && !$("wkEndBtn").contains(e.target)) {
         closeTimePicker();
+      }
+      const ttp = $("todoTimePicker");
+      if (!ttp.classList.contains("hidden") && !ttp.contains(e.target) && !$("todoForm").contains(e.target) && !$("ddTodoForm").contains(e.target)) {
+        closeTodoTimePicker();
       }
     });
 
@@ -2592,6 +3181,7 @@
       if (state.wheelLock || Math.abs(e.deltaY) < 12) return;
       state.wheelLock = true;
       setTimeout(() => { state.wheelLock = false; }, 160);
+      closeTodoTimePicker();
       loadMonth(state.viewYear, state.viewMonth + (e.deltaY > 0 ? 1 : -1), true);
     }, { passive: true });
 
@@ -2607,8 +3197,7 @@
       saveSettingsPatch({ theme: next }).catch((e) => showToast(e.message, true));
     });
     $("settingsBtn").addEventListener("click", () => {
-      $("weatherPopover").classList.add("hidden");
-      $("countdownPopover").classList.add("hidden");
+      closeAllPopovers();
       state.workConfigExpanded = false;
       renderWorkSettings();
       state.collapsedBeforeDrawer = !state.settings.agendaExpanded;
@@ -2618,10 +3207,27 @@
     $("drawerCloseBtn").addEventListener("click", closeDrawer);
     document.querySelectorAll("#drawerTabs .seg-btn").forEach((btn) => btn.addEventListener("click", () => switchDrawerTab(btn.dataset.tab)));
 
-    $("todoTimeToggle").addEventListener("click", () => {
-      const hidden = $("todoTime").classList.contains("hidden");
-      setTimeInputVisible(hidden);
-      if (!hidden) $("todoTime").value = "";
+    $("todoTimeToggle").addEventListener("click", (e) => {
+      e.stopPropagation();
+      openTodoTimePicker("agenda");
+    });
+    $("todoTime").addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (state.ttpTarget !== "agenda") openTodoTimePicker("agenda");
+    });
+    $("todoTime").addEventListener("input", () => {
+      const parsed = normalizeTodoTime($("todoTime").value);
+      if (parsed && state.ttpTarget === "agenda") {
+        const [h, m] = parsed.split(":").map(Number);
+        state.ttpHour = h;
+        state.ttpMin = m;
+        highlightTodoTimePicker();
+      }
+    });
+    $("todoTime").addEventListener("blur", () => {
+      const raw = $("todoTime").value.trim();
+      const parsed = normalizeTodoTime(raw);
+      if (raw && parsed) $("todoTime").value = parsed;
     });
     $("todoForm").addEventListener("submit", (e) => { e.preventDefault(); submitTodo(); });
     const onTodoKeyDown = (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submitTodo(); } };
@@ -2874,10 +3480,12 @@
         }
         if (!$("quickCdBackdrop").classList.contains("hidden")) { closeQuickCountdownModal(); return; }
         if (!$("dayContextMenu").classList.contains("hidden")) { closeDayContextMenu(); return; }
+        if (!$("todoTimePicker").classList.contains("hidden")) { closeTodoTimePicker(); return; }
+        if (!$("dayDetailPopover").classList.contains("hidden")) { closeDayDetailPopover(); return; }
         if (!$("wkTimePicker").classList.contains("hidden")) { closeTimePicker(); return; }
         if (!$("cdDatePicker").classList.contains("hidden")) { closeDatePicker(); return; }
-        if (!$("countdownPopover").classList.contains("hidden")) { $("countdownPopover").classList.add("hidden"); return; }
-        if (!$("weatherPopover").classList.contains("hidden")) { setWeatherCityPickerOpen(false); $("weatherPopover").classList.add("hidden"); return; }
+        if (!$("countdownPopover").classList.contains("hidden")) { closeDatePicker(); $("countdownPopover").classList.add("hidden"); syncPopoverBackdrop(); return; }
+        if (!$("weatherPopover").classList.contains("hidden")) { setWeatherCityPickerOpen(false); $("weatherPopover").classList.add("hidden"); syncPopoverBackdrop(); return; }
         if (!$("ymPopover").classList.contains("hidden")) { closeYMPopover(); return; }
         if (state.drawerOpen) { closeDrawer(); return; }
         if (!inInput) { e.preventDefault(); api("/api/window/hide", { method: "POST" }).catch(() => {}); }

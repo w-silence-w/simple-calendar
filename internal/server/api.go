@@ -19,7 +19,7 @@ import (
 	"jianli/internal/weather"
 )
 
-var AppVersion = "1.6.4"
+var AppVersion = "1.6.5"
 
 type ClockFormatInfo struct {
 	Preset               string `json:"preset"`
