@@ -24,6 +24,37 @@ type EventView struct {
 	MultiDay         bool   `json:"multiDay,omitempty"`
 }
 
+type ShiChenInfo struct {
+	Zhi      string `json:"zhi"`      // 子..亥
+	GanZhi   string `json:"ganZhi"`   // e.g. 庚子
+	Range    string `json:"range"`    // e.g. 23-1, 1-3 .. 21-23
+	Luck     string `json:"luck"`     // 吉 / 凶
+	TianShen string `json:"tianShen"` // e.g. 青龙
+}
+
+type AlmanacInfo struct {
+	GanZhiMonth  string        `json:"ganZhiMonth"`
+	GanZhiDay    string        `json:"ganZhiDay"`
+	Yi           []string      `json:"yi,omitempty"`
+	Ji           []string      `json:"ji,omitempty"`
+	Chong        string        `json:"chong,omitempty"`
+	Sha          string        `json:"sha,omitempty"`
+	NaYin        string        `json:"naYin,omitempty"`
+	ZhiXing      string        `json:"zhiXing,omitempty"`
+	TianShen     string        `json:"tianShen,omitempty"`
+	TianShenType string        `json:"tianShenType,omitempty"`
+	TianShenLuck string        `json:"tianShenLuck,omitempty"`
+	PosXi        string        `json:"posXi,omitempty"`
+	PosCai       string        `json:"posCai,omitempty"`
+	PosFu        string        `json:"posFu,omitempty"`
+	ShuJiu       string        `json:"shuJiu,omitempty"`
+	Fu           string        `json:"fu,omitempty"`
+	XingZuo      string        `json:"xingZuo,omitempty"`
+	WuHou        string        `json:"wuHou,omitempty"`
+	PengZu       string        `json:"pengZu,omitempty"`
+	ShiChen      []ShiChenInfo `json:"shiChen,omitempty"`
+}
+
 type DayView struct {
 	Date       string       `json:"date"`
 	Year       int          `json:"year"`
@@ -42,6 +73,7 @@ type DayView struct {
 	Label      string       `json:"label"`
 	LabelKind  string       `json:"labelKind"` // "festival" | "jieqi" | "holiday" | "lunar_month" | "lunar"
 	Holiday    *HolidayDay  `json:"holiday,omitempty"`
+	Almanac    *AlmanacInfo `json:"almanac,omitempty"`
 	Events     []EventView  `json:"events,omitempty"`
 	Todos      []store.Todo `json:"todos,omitempty"`
 }
@@ -195,6 +227,60 @@ func BuildDayInfo(t time.Time, todayStr string, holidays *HolidayService) DayVie
 		labelKind = "lunar_month"
 	}
 
+	alm := &AlmanacInfo{
+		GanZhiMonth:  lunar.GetMonthInGanZhi(),
+		GanZhiDay:    lunar.GetDayInGanZhi(),
+		Yi:           listToStrings(lunar.GetDayYi()),
+		Ji:           listToStrings(lunar.GetDayJi()),
+		NaYin:        lunar.GetDayNaYin(),
+		ZhiXing:      lunar.GetZhiXing(),
+		TianShen:     lunar.GetDayTianShen(),
+		TianShenType: lunar.GetDayTianShenType(),
+		TianShenLuck: lunar.GetDayTianShenLuck(),
+		PosXi:        lunar.GetDayPositionXiDesc(),
+		PosCai:       lunar.GetDayPositionCaiDesc(),
+		PosFu:        lunar.GetDayPositionFuDesc(),
+		WuHou:        lunar.GetWuHou(),
+	}
+	if sx := lunar.GetDayChongShengXiao(); sx != "" {
+		alm.Chong = "冲" + sx + "(" + lunar.GetDayChongGan() + lunar.GetDayChong() + ")"
+	}
+	if sha := lunar.GetDaySha(); sha != "" {
+		alm.Sha = "煞" + sha
+	}
+	if sj := lunar.GetShuJiu(); sj != nil {
+		alm.ShuJiu = sj.ToFullString()
+	}
+	if fu := lunar.GetFu(); fu != nil {
+		alm.Fu = fu.ToFullString()
+	}
+	if xz := solar.GetXingZuo(); xz != "" {
+		alm.XingZuo = xz + "座"
+	}
+	pzGan, pzZhi := lunar.GetPengZuGan(), lunar.GetPengZuZhi()
+	switch {
+	case pzGan != "" && pzZhi != "":
+		alm.PengZu = pzGan + " · " + pzZhi
+	case pzGan != "":
+		alm.PengZu = pzGan
+	default:
+		alm.PengZu = pzZhi
+	}
+	shiChenRanges := [12]string{"23-1", "1-3", "3-5", "5-7", "7-9", "9-11", "11-13", "13-15", "15-17", "17-19", "19-21", "21-23"}
+	if times := lunar.GetTimes(); len(times) > 0 {
+		alm.ShiChen = make([]ShiChenInfo, 0, 12)
+		for i := 0; i < 12 && i < len(times); i++ {
+			lt := times[i]
+			alm.ShiChen = append(alm.ShiChen, ShiChenInfo{
+				Zhi:      lt.GetZhi(),
+				GanZhi:   lt.GetGanZhi(),
+				Range:    shiChenRanges[i],
+				Luck:     lt.GetTianShenLuck(),
+				TianShen: lt.GetTianShen(),
+			})
+		}
+	}
+
 	return DayView{
 		Date:       dateStr,
 		Year:       y,
@@ -212,6 +298,7 @@ func BuildDayInfo(t time.Time, todayStr string, holidays *HolidayService) DayVie
 		Label:      label,
 		LabelKind:  labelKind,
 		Holiday:    hol,
+		Almanac:    alm,
 	}
 }
 

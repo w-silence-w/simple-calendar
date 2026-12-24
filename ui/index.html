@@ -14,7 +14,7 @@
         <div class="live-clock">
           <span id="clockH">--</span><span class="clock-colon">:</span><span id="clockM">--</span><span class="clock-sec-wrap" id="clockSecWrap"><span class="clock-colon">:</span><span id="clockS">--</span></span>
         </div>
-        <div class="today-sub" id="todaySub">加载中...</div>
+        <div class="today-sub" id="todaySub" title="点击查看今日老黄历">加载中...</div>
       </div>
 
       <button type="button" class="header-cd-stack" id="calCountdownPill" title="点击查看近期假期与自定义倒数日">
@@ -332,18 +332,21 @@
 
     <!-- Day Detail & Agenda Popover -->
     <div class="popover day-detail-popover hidden" id="dayDetailPopover" role="dialog" aria-labelledby="ddTitle">
-      <div class="dd-header">
-        <div class="dd-date-block">
-          <div class="dd-day-badge" id="ddDayNum">--</div>
-          <div class="dd-title-col">
-            <div class="dd-title-row">
-              <h2 class="dd-title" id="ddTitle">--月--日</h2>
-              <span class="dd-rel-pill hidden" id="ddRelPill"></span>
-            </div>
-            <div class="dd-lunar" id="ddLunar">--</div>
-          </div>
+      <div class="dd-topbar">
+        <div class="alm-nav-wrap">
+          <button type="button" class="dd-icon-btn alm-nav-btn" id="ddPrevBtn" title="前一天 (←)" aria-label="前一天">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+          <h2 class="alm-solar-title" id="ddTitle">--月--日</h2>
+          <button type="button" class="dd-icon-btn alm-nav-btn" id="ddNextBtn" title="后一天 (→)" aria-label="后一天">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+          <button type="button" class="today-pill hidden" id="ddTodayBtn">今天</button>
         </div>
         <div class="dd-actions">
+          <button type="button" class="dd-icon-btn" id="ddAlmanacBtn" title="查看当日老黄历" aria-label="查看当日老黄历">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M9 8h6M9 12h4"/></svg>
+          </button>
           <button type="button" class="dd-icon-btn" id="ddCountdownBtn" title="设为倒数日" aria-label="设为倒数日">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22h14M5 2h14M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></svg>
           </button>
@@ -356,7 +359,11 @@
         </div>
       </div>
 
-      <div class="dd-meta-strip hidden" id="ddMetaStrip"></div>
+      <div class="dd-summary-row">
+        <span class="dd-lunar-main" id="ddLunar">--</span>
+        <span class="dd-rel-pill hidden" id="ddRelPill"></span>
+        <div class="dd-meta-strip hidden" id="ddMetaStrip"></div>
+      </div>
 
       <form class="todo-form dd-todo-form" id="ddTodoForm" autocomplete="off">
         <span class="todo-plus">
@@ -396,6 +403,61 @@
           <span>这一天暂无日程或待办</span>
         </div>
       </div>
+    </div>
+
+    <!-- Standalone Traditional Almanac (老黄历) Popover -->
+    <div class="popover almanac-popover hidden" id="almanacPopover" role="dialog" aria-labelledby="almLunarBig">
+      <div class="alm-head">
+        <div class="alm-nav-wrap">
+          <button type="button" class="dd-icon-btn alm-nav-btn" id="almPrevBtn" title="前一天 (←)" aria-label="前一天">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+          <span class="alm-solar-title" id="almSolarTitle">----年--月--日</span>
+          <button type="button" class="dd-icon-btn alm-nav-btn" id="almNextBtn" title="后一天 (→)" aria-label="后一天">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+          <button type="button" class="today-pill hidden" id="almTodayBtn">今天</button>
+        </div>
+        <div class="dd-actions">
+          <button type="button" class="dd-icon-btn" id="almDetailBtn" title="查看当日日程与待办" aria-label="查看当日日程与待办">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2.5"/><path d="M8 2v4M16 2v4M3 10h18"/></svg>
+          </button>
+          <button type="button" class="dd-icon-btn dd-close-btn" id="almCloseBtn" title="关闭 (Esc)" aria-label="关闭老黄历">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="alm-hero">
+        <div class="alm-hero-main">
+          <div class="alm-lunar-big" id="almLunarBig">--</div>
+          <div class="alm-hero-right">
+            <div class="alm-ganzhi" id="almGanZhi">--</div>
+            <div class="alm-tags" id="almTags"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="alm-yiji-card">
+        <div class="alm-yiji-row">
+          <span class="alm-seal is-yi">宜</span>
+          <div class="alm-yiji-list" id="almYiList">--</div>
+        </div>
+        <div class="alm-yiji-row">
+          <span class="alm-seal is-ji">忌</span>
+          <div class="alm-yiji-list" id="almJiList">--</div>
+        </div>
+      </div>
+
+      <div class="alm-stat-grid" id="almStatGrid"></div>
+      <div class="alm-shichen-card hidden" id="almShiChenCard">
+        <div class="alm-shichen-head">
+          <span class="alm-shichen-title">时辰吉凶</span>
+          <span class="alm-shichen-now" id="almShiChenNow"></span>
+        </div>
+        <div class="alm-shichen-grid" id="almShiChenGrid"></div>
+      </div>
+      <div class="alm-pengzu hidden" id="almPengZu"></div>
     </div>
 
     <!-- Floating Frosted Todo Time Picker (shared by Agenda & Day Detail) -->
@@ -724,7 +786,7 @@
               <span class="al-grid"><i></i><i class="on"></i><i></i><i></i><i></i><i></i></span>
             </span>
             <div class="about-meta">
-              <div class="about-name">简单日历 <span class="ver-badge" id="appVersion">v1.6.6</span> <button type="button" class="upd-pill" id="checkUpdateBtn" title="检查 GitHub Releases 更新">检查更新</button></div>
+              <div class="about-name">简单日历 <span class="ver-badge" id="appVersion">v1.6.7</span> <button type="button" class="upd-pill" id="checkUpdateBtn" title="检查 GitHub Releases 更新">检查更新</button></div>
               <button type="button" class="about-repo-link" id="openRepoBtn" title="在浏览器中打开 GitHub 项目主页">
                 <svg viewBox="0 0 24 24" width="11.5" height="11.5" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/></svg>
                 <span>GitHub 项目主页</span>
@@ -767,6 +829,10 @@
       <button type="button" class="ctx-item" data-ctx="todo" role="menuitem">
         <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>
         <span>添加待办 / 备忘</span>
+      </button>
+      <button type="button" class="ctx-item" data-ctx="almanac" role="menuitem">
+        <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M9 8h6M9 12h4"/></svg>
+        <span>查看老黄历</span>
       </button>
       <button type="button" class="ctx-item" data-ctx="copy" role="menuitem">
         <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
@@ -818,7 +884,7 @@
         <div class="qcd-head">
           <div class="upd-title-wrap">
             <span class="qcd-title" id="updModalTitle">发现新版本</span>
-            <span class="qcd-date-tag" id="updVerTag">v1.6.6</span>
+            <span class="qcd-date-tag" id="updVerTag">v1.6.7</span>
           </div>
           <button type="button" class="dd-icon-btn dd-close-btn upd-close-btn" id="updCloseBtn" title="关闭" aria-label="关闭">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>

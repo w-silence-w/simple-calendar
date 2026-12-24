@@ -45,6 +45,38 @@ func TestLunarAndMonthGrid(t *testing.T) {
 	if dec22.JieQi != "冬至" || dec22.Label != "冬至" || dec22.LabelKind != "jieqi" {
 		t.Fatalf("unexpected jieqi for 2026-12-22: jieqi=%q label=%q kind=%q", dec22.JieQi, dec22.Label, dec22.LabelKind)
 	}
+	if dec22.Almanac == nil {
+		t.Fatal("expected Almanac to be populated for 2026-12-22")
+	}
+	if dec22.Almanac.GanZhiMonth == "" || dec22.Almanac.GanZhiDay == "" {
+		t.Fatalf("expected ganZhiMonth/ganZhiDay, got %+v", dec22.Almanac)
+	}
+	if len(dec22.Almanac.Yi) == 0 || len(dec22.Almanac.Ji) == 0 {
+		t.Fatalf("expected Yi and Ji items, got yi=%v ji=%v", dec22.Almanac.Yi, dec22.Almanac.Ji)
+	}
+	if dec22.Almanac.Chong == "" || dec22.Almanac.Sha == "" || dec22.Almanac.NaYin == "" || dec22.Almanac.ZhiXing == "" || dec22.Almanac.TianShen == "" {
+		t.Fatalf("expected chong/sha/naYin/zhiXing/tianShen, got %+v", dec22.Almanac)
+	}
+	if dec22.Almanac.PosXi == "" || dec22.Almanac.PosCai == "" || dec22.Almanac.PosFu == "" {
+		t.Fatalf("expected directional positions, got %+v", dec22.Almanac)
+	}
+	if dec22.Almanac.XingZuo != "摩羯座" {
+		t.Fatalf("expected XingZuo 摩羯座 for 2026-12-22, got %q", dec22.Almanac.XingZuo)
+	}
+	if dec22.Almanac.ShuJiu == "" {
+		t.Fatalf("expected ShuJiu on winter solstice 2026-12-22, got empty")
+	}
+	if len(dec22.Almanac.ShiChen) != 12 {
+		t.Fatalf("expected 12 shiChen entries, got %d", len(dec22.Almanac.ShiChen))
+	}
+	if dec22.Almanac.ShiChen[0].Zhi != "子" || dec22.Almanac.ShiChen[11].Zhi != "亥" {
+		t.Fatalf("unexpected shiChen order: first=%q last=%q", dec22.Almanac.ShiChen[0].Zhi, dec22.Almanac.ShiChen[11].Zhi)
+	}
+	for i, sc := range dec22.Almanac.ShiChen {
+		if sc.GanZhi == "" || sc.TianShen == "" || (sc.Luck != "吉" && sc.Luck != "凶") {
+			t.Fatalf("invalid shiChen[%d]: %+v", i, sc)
+		}
+	}
 
 	if jan01 == nil {
 		t.Fatal("missing 2027-01-01 in 2026-12 grid")

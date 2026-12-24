@@ -2,6 +2,20 @@
   const SWATCH_COLORS = ["#22c55e", "#4d8eff", "#f59e0b", "#ec4899", "#a855f7", "#06b6d4"];
   const WEEKDAYS_CN = ["", "周一", "周二", "周三", "周四", "周五", "周六", "周日"];
   const WD_SHORT = ["", "一", "二", "三", "四", "五", "六", "日"];
+  const ZODIAC_CLASS = {
+    白羊座: "xz-aries",
+    金牛座: "xz-taurus",
+    双子座: "xz-gemini",
+    巨蟹座: "xz-cancer",
+    狮子座: "xz-leo",
+    处女座: "xz-virgo",
+    天秤座: "xz-libra",
+    天蝎座: "xz-scorpio",
+    射手座: "xz-sagittarius",
+    摩羯座: "xz-capricorn",
+    水瓶座: "xz-aquarius",
+    双鱼座: "xz-pisces",
+  };
   const QUICK_CITIES = [
     { source: "qq", name: "北京", province: "北京", city: "北京" },
     { source: "qq", name: "上海", province: "上海", city: "上海" },
@@ -54,6 +68,7 @@
     ttpMin: 0,
     ctxDay: null,
     dayDetailOpen: false,
+    almanacOpen: false,
     holidaysCollapsed: false,
     holidaysShowAll: false,
     qcdDate: "",
@@ -75,7 +90,7 @@
     clockTimer: null,
     update: null,
     updatePollTimer: null,
-    version: "1.6.6",
+    version: "1.6.7",
     selectedColor: SWATCH_COLORS[0],
     pickerYear: new Date().getFullYear(),
     pickerMode: "month",
@@ -1750,8 +1765,8 @@
     pop.classList.toggle("is-today", !!d.isToday);
     pop.classList.toggle("is-rest-day", !!(d.holiday && d.holiday.isOffDay));
 
-    $("ddDayNum").textContent = String(d.day);
     $("ddTitle").textContent = `${d.year}年${d.month}月${d.day}日 ${WEEKDAYS_CN[d.weekday] || ""}`.trim();
+    $("ddTodayBtn").classList.toggle("hidden", !!d.isToday);
 
     const rel = formatRelativeDayLabel(d.date);
     const relEl = $("ddRelPill");
@@ -1782,7 +1797,7 @@
     if (d.holiday) {
       addTag(
         d.holiday.isOffDay ? "is-rest" : "is-work",
-        d.holiday.isOffDay ? `${d.holiday.name} · 法定放假` : `${d.holiday.name} · 调休上班`,
+        d.holiday.isOffDay ? `${d.holiday.name} · 休` : `${d.holiday.name} · 班`,
       );
     }
     if (d.jieQi) {
@@ -1833,8 +1848,157 @@
     const anyOpen = !$("weatherPopover").classList.contains("hidden")
       || !$("countdownPopover").classList.contains("hidden")
       || !$("workPopover").classList.contains("hidden")
-      || !$("dayDetailPopover").classList.contains("hidden");
+      || !$("dayDetailPopover").classList.contains("hidden")
+      || !$("almanacPopover").classList.contains("hidden");
     $("popoverBackdrop").classList.toggle("hidden", !anyOpen);
+  }
+
+  function renderAlmanacPopover() {
+    const d = getSelectedDayObj();
+    if (!d || !d.almanac) return;
+    const a = d.almanac;
+    $("almSolarTitle").textContent = `${d.year}年${d.month}月${d.day}日 ${WEEKDAYS_CN[d.weekday] || ""}`.trim();
+    $("almTodayBtn").classList.toggle("hidden", !!d.isToday);
+    $("almLunarBig").textContent = `${d.lunarMonth}${d.lunarDay}`;
+    $("almGanZhi").textContent = `${d.ganZhiYear}${d.shengXiao}年 · ${a.ganZhiMonth}月 · ${a.ganZhiDay}日`;
+
+    const tags = $("almTags");
+    tags.innerHTML = "";
+    const addAlmTag = (text, cls = "") => {
+      if (!text) return;
+      const el = document.createElement("span");
+      el.className = `alm-tag${cls ? ` ${cls}` : ""}`;
+      el.textContent = text;
+      tags.appendChild(el);
+    };
+    if (a.tianShenType) {
+      const isGood = a.tianShenType === "黄道";
+      addAlmTag(isGood ? "黄道吉日" : "黑道日", isGood ? "is-huangdao" : "is-heidao");
+    }
+    if (d.jieQi) addAlmTag(`节气 · ${d.jieQi}`, "is-accent");
+    if (a.shuJiu) addAlmTag(a.shuJiu);
+    if (a.fu) addAlmTag(a.fu);
+    if (a.xingZuo) addAlmTag(a.xingZuo, ZODIAC_CLASS[a.xingZuo] || "");
+
+    const renderYiJi = (container, items, fallback) => {
+      container.innerHTML = "";
+      const list = (Array.isArray(items) && items.length > 0) ? items : [fallback];
+      for (const word of list) {
+        const span = document.createElement("span");
+        span.className = "alm-yiji-item";
+        span.textContent = word;
+        container.appendChild(span);
+      }
+    };
+    renderYiJi($("almYiList"), a.yi, "诸事不宜");
+    renderYiJi($("almJiList"), a.ji, "无");
+
+    const grid = $("almStatGrid");
+    grid.innerHTML = "";
+    const addStat = (k, v, cls = "") => {
+      if (!v) return;
+      const box = document.createElement("div");
+      box.className = "alm-stat-box";
+      const kEl = document.createElement("span");
+      kEl.className = "alm-stat-k";
+      kEl.textContent = k;
+      const vEl = document.createElement("span");
+      vEl.className = `alm-stat-v${cls ? ` ${cls}` : ""}`;
+      vEl.textContent = v;
+      vEl.title = v;
+      box.append(kEl, vEl);
+      grid.appendChild(box);
+    };
+    addStat("冲煞", [a.chong, a.sha].filter(Boolean).join(" "));
+    addStat("值神 · 建除", [a.tianShen, a.zhiXing ? `${a.zhiXing}日` : ""].filter(Boolean).join(" · "), a.tianShenType === "黄道" ? "is-good" : "");
+    addStat("五行纳音", [a.naYin, a.wuHou].filter(Boolean).join(" · "));
+    addStat("吉神方位", [a.posXi ? `喜${a.posXi}` : "", a.posCai ? `财${a.posCai}` : "", a.posFu ? `福${a.posFu}` : ""].filter(Boolean).join(" · "));
+
+    const scCard = $("almShiChenCard");
+    if (!Array.isArray(a.shiChen) || a.shiChen.length === 0) {
+      scCard.classList.add("hidden");
+    } else {
+      scCard.classList.remove("hidden");
+      const activeIdx = d.isToday ? Math.floor(((new Date().getHours() + 1) % 24) / 2) : -1;
+      const nowEl = $("almShiChenNow");
+      if (activeIdx >= 0 && a.shiChen[activeIdx]) {
+        const cur = a.shiChen[activeIdx];
+        nowEl.textContent = `当前 ${cur.zhi}时 · ${cur.ganZhi} (${cur.luck})`;
+      } else {
+        nowEl.textContent = "";
+      }
+      const scGrid = $("almShiChenGrid");
+      scGrid.innerHTML = "";
+      for (let i = 0; i < a.shiChen.length; i++) {
+        const sc = a.shiChen[i];
+        const isGood = sc.luck === "吉";
+        const cell = document.createElement("div");
+        cell.className = `alm-sc-cell${isGood ? " is-ji" : ""}${i === activeIdx ? " is-current" : ""}`;
+        cell.title = `${sc.zhi}时 (${sc.range}点) · ${sc.ganZhi} · ${sc.tianShen}(${sc.luck})`;
+        const top = document.createElement("div");
+        top.className = "alm-sc-top";
+        const zhiEl = document.createElement("span");
+        zhiEl.className = "alm-sc-zhi";
+        zhiEl.textContent = sc.zhi;
+        const luckEl = document.createElement("span");
+        luckEl.className = `alm-sc-luck ${isGood ? "is-good" : "is-bad"}`;
+        luckEl.textContent = sc.luck;
+        top.append(zhiEl, luckEl);
+        const rangeEl = document.createElement("span");
+        rangeEl.className = "alm-sc-range";
+        rangeEl.textContent = sc.range;
+        cell.append(top, rangeEl);
+        scGrid.appendChild(cell);
+      }
+    }
+
+    const pzEl = $("almPengZu");
+    if (a.pengZu) {
+      pzEl.textContent = `彭祖百忌 · ${a.pengZu}`;
+      pzEl.classList.remove("hidden");
+    } else {
+      pzEl.classList.add("hidden");
+    }
+  }
+
+  function openAlmanacPopover() {
+    closeTodoTimePicker();
+    closeTimePicker();
+    closeYMPopover();
+    closeDayContextMenu();
+    closeDayDetailPopover();
+    setWeatherCityPickerOpen(false);
+    $("weatherPopover").classList.add("hidden");
+    $("countdownPopover").classList.add("hidden");
+    $("workPopover").classList.add("hidden");
+    closeDatePicker();
+
+    const pop = $("almanacPopover");
+    const headerEl = document.querySelector(".top-header");
+    const headerRect = headerEl ? headerEl.getBoundingClientRect() : null;
+    const appRect = $("app").getBoundingClientRect();
+    const topPx = headerRect ? Math.max(12, Math.round(headerRect.bottom - appRect.top + 6)) : 62;
+    const maxH = Math.max(300, Math.round(appRect.height - topPx - 12));
+    pop.style.top = `${topPx}px`;
+    pop.style.maxHeight = `${maxH}px`;
+
+    state.almanacOpen = true;
+    renderAlmanacPopover();
+    pop.classList.remove("hidden");
+    syncPopoverBackdrop();
+  }
+
+  function closeAlmanacPopover() {
+    state.almanacOpen = false;
+    $("almanacPopover").classList.add("hidden");
+    syncPopoverBackdrop();
+  }
+
+  async function stepPopupDay(delta) {
+    closeTodoTimePicker();
+    const dt = parseDateStr(state.selectedDate || localDateStr());
+    dt.setDate(dt.getDate() + delta);
+    await selectDate(localDateStr(dt), dt.getFullYear() !== state.viewYear || dt.getMonth() + 1 !== state.viewMonth);
   }
 
   function closeWorkPopover() {
@@ -1850,6 +2014,7 @@
     closeYMPopover();
     closeDayContextMenu();
     closeDayDetailPopover();
+    closeAlmanacPopover();
     setWeatherCityPickerOpen(false);
     closeDatePicker();
     $("weatherPopover").classList.add("hidden");
@@ -1875,6 +2040,7 @@
     closeTodoTimePicker();
     closeTimePicker();
     closeDayDetailPopover();
+    closeAlmanacPopover();
     setWeatherCityPickerOpen(false);
     closeDatePicker();
     $("weatherPopover").classList.add("hidden");
@@ -1890,6 +2056,7 @@
     closeTimePicker();
     closeYMPopover();
     closeDayContextMenu();
+    closeAlmanacPopover();
     setWeatherCityPickerOpen(false);
     $("weatherPopover").classList.add("hidden");
     $("countdownPopover").classList.add("hidden");
@@ -1977,6 +2144,9 @@
     $("emptyDayHint").classList.toggle("hidden", events.length > 0 || todos.length > 0);
     if (state.dayDetailOpen && !$("dayDetailPopover").classList.contains("hidden")) {
       renderDayDetailPopover();
+    }
+    if (state.almanacOpen && !$("almanacPopover").classList.contains("hidden")) {
+      renderAlmanacPopover();
     }
   }
 
@@ -2447,7 +2617,7 @@
     state.weather = data.weather || null;
     state.timeSync = data.timeSync || null;
     state.update = data.update || null;
-    state.version = data.version || "1.6.6";
+    state.version = data.version || "1.6.7";
     $("appVersion").textContent = `v${state.version}`;
     renderSettingsControls();
     renderSubscriptions();
@@ -3004,13 +3174,18 @@
 
   function bindEvents() {
     $("todayJumpHeader").addEventListener("click", jumpToToday);
+    $("todaySub").addEventListener("click", async (e) => {
+      e.stopPropagation();
+      await jumpToToday();
+      openAlmanacPopover();
+    });
     $("backTodayBtn").addEventListener("click", jumpToToday);
-    $("prevMonthBtn").addEventListener("click", () => { closeYMPopover(); closeTodoTimePicker(); closeDayDetailPopover(); loadMonth(state.viewYear, state.viewMonth - 1, true); });
-    $("nextMonthBtn").addEventListener("click", () => { closeYMPopover(); closeTodoTimePicker(); closeDayDetailPopover(); loadMonth(state.viewYear, state.viewMonth + 1, true); });
+    $("prevMonthBtn").addEventListener("click", () => { closeYMPopover(); closeTodoTimePicker(); closeDayDetailPopover(); closeAlmanacPopover(); loadMonth(state.viewYear, state.viewMonth - 1, true); });
+    $("nextMonthBtn").addEventListener("click", () => { closeYMPopover(); closeTodoTimePicker(); closeDayDetailPopover(); closeAlmanacPopover(); loadMonth(state.viewYear, state.viewMonth + 1, true); });
 
-    $("agendaToggleBtn").addEventListener("click", () => { closeTodoTimePicker(); closeDayDetailPopover(); setAgendaExpanded(!state.settings.agendaExpanded, false); });
-    $("agendaBarLeft").addEventListener("click", () => { closeTodoTimePicker(); closeDayDetailPopover(); setAgendaExpanded(!state.settings.agendaExpanded, false); });
-    $("agendaQuickAddBtn").addEventListener("click", (e) => { e.stopPropagation(); closeTodoTimePicker(); closeDayDetailPopover(); setAgendaExpanded(true, true); });
+    $("agendaToggleBtn").addEventListener("click", () => { closeTodoTimePicker(); closeDayDetailPopover(); closeAlmanacPopover(); setAgendaExpanded(!state.settings.agendaExpanded, false); });
+    $("agendaBarLeft").addEventListener("click", () => { closeTodoTimePicker(); closeDayDetailPopover(); closeAlmanacPopover(); setAgendaExpanded(!state.settings.agendaExpanded, false); });
+    $("agendaQuickAddBtn").addEventListener("click", (e) => { e.stopPropagation(); closeTodoTimePicker(); closeDayDetailPopover(); closeAlmanacPopover(); setAgendaExpanded(true, true); });
     $("clearDoneBtn").addEventListener("click", clearCompletedTodos);
 
     // Floating todo time picker interactions
@@ -3051,6 +3226,22 @@
       renderCountdownPopover();
     });
     $("ddCloseBtn").addEventListener("click", closeDayDetailPopover);
+    $("ddPrevBtn").addEventListener("click", () => stepPopupDay(-1));
+    $("ddNextBtn").addEventListener("click", () => stepPopupDay(1));
+    $("ddTodayBtn").addEventListener("click", jumpToToday);
+    $("ddAlmanacBtn").addEventListener("click", (e) => {
+      e.stopPropagation();
+      openAlmanacPopover();
+    });
+    $("almanacPopover").addEventListener("click", (e) => e.stopPropagation());
+    $("almDetailBtn").addEventListener("click", (e) => {
+      e.stopPropagation();
+      openDayDetailPopover();
+    });
+    $("almCloseBtn").addEventListener("click", closeAlmanacPopover);
+    $("almPrevBtn").addEventListener("click", () => stepPopupDay(-1));
+    $("almNextBtn").addEventListener("click", () => stepPopupDay(1));
+    $("almTodayBtn").addEventListener("click", jumpToToday);
     $("ddCountdownBtn").addEventListener("click", () => {
       const d = getSelectedDayObj();
       if (d) openQuickCountdownModal(d);
@@ -3146,6 +3337,7 @@
       closeTodoTimePicker();
       closeTimePicker();
       closeDayDetailPopover();
+      closeAlmanacPopover();
       $("countdownPopover").classList.add("hidden");
       $("workPopover").classList.add("hidden");
       const willOpen = $("weatherPopover").classList.contains("hidden");
@@ -3181,6 +3373,7 @@
       closeTodoTimePicker();
       closeTimePicker();
       closeDayDetailPopover();
+      closeAlmanacPopover();
       $("weatherPopover").classList.add("hidden");
       $("workPopover").classList.add("hidden");
       closeDayContextMenu();
@@ -3309,8 +3502,10 @@
     });
 
     // Day right-click context menu actions
+    $("dayContextMenu").addEventListener("click", (e) => e.stopPropagation());
     document.querySelectorAll("#dayContextMenu .ctx-item").forEach((btn) => {
-      btn.addEventListener("click", async () => {
+      btn.addEventListener("click", async (e) => {
+        e.stopPropagation();
         const d = state.ctxDay;
         const action = btn.dataset.ctx;
         closeDayContextMenu();
@@ -3320,6 +3515,9 @@
         } else if (action === "todo") {
           await selectDate(d.date, !d.inMonth);
           await setAgendaExpanded(true, true);
+        } else if (action === "almanac") {
+          await selectDate(d.date, !d.inMonth);
+          openAlmanacPopover();
         } else if (action === "copy") {
           await copyDaySummary(d);
         } else if (action === "today") {
@@ -3365,6 +3563,8 @@
       if (!ctx.classList.contains("hidden") && !ctx.contains(e.target)) closeDayContextMenu();
       const dd = $("dayDetailPopover");
       if (!dd.classList.contains("hidden") && !dd.contains(e.target) && !$("quickCdBackdrop").contains(e.target)) closeDayDetailPopover();
+      const alm = $("almanacPopover");
+      if (!alm.classList.contains("hidden") && !alm.contains(e.target) && !$("todaySub").contains(e.target)) closeAlmanacPopover();
       const ym = $("ymPopover");
       if (!ym.classList.contains("hidden") && !ym.contains(e.target) && !$("monthPickerBtn").contains(e.target)) closeYMPopover();
       const wp = $("weatherPopover");
@@ -3700,6 +3900,7 @@
         if (!$("quickCdBackdrop").classList.contains("hidden")) { closeQuickCountdownModal(); return; }
         if (!$("dayContextMenu").classList.contains("hidden")) { closeDayContextMenu(); return; }
         if (!$("todoTimePicker").classList.contains("hidden")) { closeTodoTimePicker(); return; }
+        if (!$("almanacPopover").classList.contains("hidden")) { closeAlmanacPopover(); return; }
         if (!$("dayDetailPopover").classList.contains("hidden")) { closeDayDetailPopover(); return; }
         if (!$("wkTimePicker").classList.contains("hidden")) { closeTimePicker(); return; }
         if (!$("workPopover").classList.contains("hidden")) { closeWorkPopover(); return; }
@@ -3716,6 +3917,11 @@
         return;
       }
       if (inInput || state.drawerOpen) return;
+      if ((state.almanacOpen || state.dayDetailOpen) && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+        e.preventDefault();
+        stepPopupDay(e.key === "ArrowLeft" ? -1 : 1);
+        return;
+      }
       if (e.key === "Home" || e.key === "t" || e.key === "T") { e.preventDefault(); jumpToToday(); }
       else if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown") {
         e.preventDefault();
