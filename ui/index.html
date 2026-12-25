@@ -12,6 +12,7 @@
     <header class="top-header">
       <div class="hero-left" id="todayJumpHeader" title="点击回到今天">
         <div class="live-clock">
+          <button type="button" class="fest-charm hidden" id="festCharm" aria-label="节日彩蛋"></button>
           <span id="clockH">--</span><span class="clock-colon">:</span><span id="clockM">--</span><span class="clock-sec-wrap" id="clockSecWrap"><span class="clock-colon">:</span><span id="clockS">--</span></span>
         </div>
         <div class="today-sub" id="todaySub" title="点击查看今日老黄历">加载中...</div>
@@ -507,6 +508,7 @@
 
     <!-- Elevated Frosted Calendar Card -->
     <section class="cal-card" id="calendarSection">
+      <div class="cal-fest-bg hidden" id="calFestBg" aria-hidden="true"></div>
       <div class="cal-toolbar">
         <div class="cal-title-wrap">
           <button type="button" class="cal-title-btn" id="monthPickerBtn" title="快速选择年月">
@@ -798,12 +800,15 @@
 
         <div class="about-card">
           <div class="about-head">
-            <span class="about-logo" aria-hidden="true">
-              <span class="al-top"></span>
-              <span class="al-grid"><i></i><i class="on"></i><i></i><i></i><i></i><i></i></span>
+            <span class="about-logo-wrap">
+              <span class="about-logo" aria-hidden="true">
+                <span class="al-top"></span>
+                <span class="al-grid"><i></i><i class="on"></i><i></i><i></i><i></i><i></i></span>
+              </span>
+              <span class="about-fest-charm hidden" id="aboutFestCharm" aria-hidden="true"></span>
             </span>
             <div class="about-meta">
-              <div class="about-name">简单日历 <span class="ver-badge" id="appVersion">v1.6.9</span> <button type="button" class="upd-pill" id="checkUpdateBtn" title="检查 GitHub Releases 更新">检查更新</button></div>
+              <div class="about-name">简单日历 <span class="ver-badge" id="appVersion">v1.7.0</span> <button type="button" class="upd-pill" id="checkUpdateBtn" title="检查 GitHub Releases 更新">检查更新</button></div>
               <div class="about-sub-row">
                 <button type="button" class="about-repo-link" id="openRepoBtn" title="在浏览器中打开 GitHub 项目主页">
                   <svg viewBox="0 0 24 24" width="11.5" height="11.5" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/></svg>
@@ -908,7 +913,7 @@
         <div class="qcd-head">
           <div class="upd-title-wrap">
             <span class="qcd-title" id="updModalTitle">发现新版本</span>
-            <span class="qcd-date-tag" id="updVerTag">v1.6.9</span>
+            <span class="qcd-date-tag" id="updVerTag">v1.7.0</span>
           </div>
           <button type="button" class="dd-icon-btn dd-close-btn upd-close-btn" id="updCloseBtn" title="关闭" aria-label="关闭">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
@@ -930,6 +935,7 @@
       </div>
     </div>
 
+    <div class="fest-fx-layer" id="festFxLayer" aria-hidden="true"></div>
     <div class="toast hidden" id="toast"></div>
   </div>
   <script src="app.js"></script>

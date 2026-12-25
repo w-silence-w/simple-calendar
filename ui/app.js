@@ -92,7 +92,10 @@
     clockTimer: null,
     update: null,
     updatePollTimer: null,
-    version: "1.6.9",
+    version: "1.7.0",
+    dismissedFestDate: "",
+    festFxTimer: null,
+    activeFestival: null,
     selectedColor: SWATCH_COLORS[0],
     pickerYear: new Date().getFullYear(),
     pickerMode: "month",
@@ -404,6 +407,263 @@
     }
   }
 
+  const FEST_FX_PALETTES = {
+    snow: { glyphs: ["❄", "❅", "✦", "•"], colors: ["#e0f2fe", "#ffffff", "#bfdbfe", "#93c5fd"] },
+    spark: { glyphs: ["✦", "✧", "●", "◆"], colors: ["#f59e0b", "#ef4444", "#fbbf24", "#fb7185"] },
+    gold: { glyphs: ["✦", "✧", "★", "•"], colors: ["#f59e0b", "#fbbf24", "#fde68a", "#d97706"] },
+    confetti: { glyphs: ["●", "■", "▲", "✦"], colors: ["#ef4444", "#f59e0b", "#22c55e", "#3b82f6", "#a855f7"] },
+    love: { glyphs: ["♥", "♡", "✦"], colors: ["#f43f5e", "#fb7185", "#fda4af", "#ec4899"] },
+    petal: { glyphs: ["✿", "❀", "✦"], colors: ["#f472b6", "#fb7185", "#fbcfe8", "#fda4af"] },
+    leaf: { glyphs: ["🍃", "✦", "•"], colors: ["#22c55e", "#10b981", "#4ade80", "#86efac"] },
+    halloween: { glyphs: ["✦", "◆", "●", "☾"], colors: ["#f97316", "#a855f7", "#fbbf24", "#fb923c"] },
+  };
+
+  function resolveFestivalEasterEgg(day) {
+    if (!day) return null;
+    const fests = Array.isArray(day.festivals) ? day.festivals : [];
+    const has = (name) => fests.includes(name);
+    const { month, day: d, lunarMonth, lunarDay, jieQi } = day;
+    if (has("除夕")) return { icon: "lantern", fx: "spark", bg: "crimson", name: "除夕", greeting: "除夕团圆，岁岁平安" };
+    if (has("春节") || (lunarMonth === "正月" && ["初一", "初二", "初三", "初四", "初五"].includes(lunarDay))) {
+      return { icon: "lantern", fx: "spark", bg: "crimson", name: "春节", greeting: "新春快乐，万事胜意" };
+    }
+    if (has("元宵节") || (lunarMonth === "正月" && lunarDay === "十五")) {
+      return { icon: "yuanxiao", fx: "gold", bg: "amber", name: "元宵节", greeting: "元宵喜乐，人月两团圆" };
+    }
+    if ((month === 12 && d === 24) || has("平安夜")) {
+      return { icon: "santa-hat", fx: "snow", bg: "winter", name: "平安夜", greeting: "平安夜快乐，愿今夜安宁温暖" };
+    }
+    if ((month === 12 && d === 25) || has("圣诞节")) {
+      return { icon: "santa-hat", fx: "snow", bg: "winter", name: "圣诞节", greeting: "圣诞快乐，愿今日温暖顺意" };
+    }
+    if ((month === 1 && d >= 1 && d <= 3) || has("元旦") || has("元旦节")) {
+      return { icon: "spark-star", fx: "confetti", bg: "festive", name: "元旦", greeting: "元旦快乐，新年万事顺遂" };
+    }
+    if (has("端午节") || (lunarMonth === "五月" && lunarDay === "初五")) {
+      return { icon: "zongzi", fx: "leaf", bg: "emerald", name: "端午节", greeting: "端午安康，粽享好时光" };
+    }
+    if (has("中秋节") || (lunarMonth === "八月" && lunarDay === "十五")) {
+      return { icon: "full-moon", fx: "gold", bg: "amber", name: "中秋节", greeting: "中秋快乐，花好月圆人安康" };
+    }
+    if ((month === 10 && d >= 1 && d <= 3) || has("国庆节")) {
+      return { icon: "red-star", fx: "spark", bg: "crimson", name: "国庆节", greeting: "国庆快乐，山河锦绣" };
+    }
+    if (jieQi === "清明" || has("清明节") || has("清明")) {
+      return { icon: "sprout", fx: "leaf", bg: "emerald", name: "清明", greeting: "清明安康，踏青赏春好时节" };
+    }
+    if (jieQi === "冬至") {
+      return { icon: "dumpling", fx: "snow", bg: "winter", name: "冬至", greeting: "冬至安康，记得吃饺子或汤圆" };
+    }
+    if ((month === 2 && d === 14) || has("情人节")) {
+      return { icon: "heart", fx: "love", bg: "rose", name: "情人节", greeting: "情人节快乐，愿爱意常伴" };
+    }
+    if (has("七夕节") || (lunarMonth === "七月" && lunarDay === "初七")) {
+      return { icon: "heart", fx: "love", bg: "rose", name: "七夕节", greeting: "七夕快乐，愿星河长明" };
+    }
+    if (has("龙头节") || (lunarMonth === "二月" && lunarDay === "初二")) {
+      return { icon: "cloud", fx: "gold", bg: "amber", name: "龙抬头", greeting: "二月二龙抬头，鸿运当头" };
+    }
+    if ((month === 3 && d === 8) || has("妇女节")) {
+      return { icon: "flower", fx: "petal", bg: "rose", name: "妇女节", greeting: "妇女节快乐，愿你自在闪耀" };
+    }
+    if ((month === 3 && d === 12) || has("植树节")) {
+      return { icon: "sprout", fx: "leaf", bg: "emerald", name: "植树节", greeting: "植树节快乐，播撒一抹新绿" };
+    }
+    if ((month === 5 && d >= 1 && d <= 3) || has("劳动节")) {
+      return { icon: "sunflower", fx: "gold", bg: "amber", name: "劳动节", greeting: "劳动节快乐，好好休息充充电" };
+    }
+    if ((month === 5 && d === 4) || has("青年节")) {
+      return { icon: "spark-star", fx: "gold", bg: "amber", name: "青年节", greeting: "青年节快乐，永远热忱向前" };
+    }
+    if ((month === 6 && d === 1) || has("儿童节")) {
+      return { icon: "balloon", fx: "confetti", bg: "festive", name: "儿童节", greeting: "儿童节快乐，愿童心永驻" };
+    }
+    if ((month === 7 && d === 1) || has("建党节")) {
+      return { icon: "red-star", fx: "spark", bg: "crimson", name: "建党节", greeting: "七一快乐，初心如磐" };
+    }
+    if ((month === 8 && d === 1) || has("建军节")) {
+      return { icon: "red-star", fx: "spark", bg: "crimson", name: "建军节", greeting: "八一建军节，致敬最可爱的人" };
+    }
+    if (has("中元节") || (lunarMonth === "七月" && lunarDay === "十五")) {
+      return { icon: "lotus", fx: "gold", bg: "rose", name: "中元节", greeting: "中元安康，慎终追远" };
+    }
+    if ((month === 9 && d === 10) || has("教师节")) {
+      return { icon: "flower", fx: "petal", bg: "rose", name: "教师节", greeting: "教师节快乐，感谢师恩如光" };
+    }
+    if (has("重阳节") || (lunarMonth === "九月" && lunarDay === "初九")) {
+      return { icon: "sunflower", fx: "gold", bg: "amber", name: "重阳节", greeting: "重阳安康，登高望远岁岁好" };
+    }
+    if ((month === 10 && d === 31) || has("万圣节")) {
+      return { icon: "pumpkin", fx: "halloween", bg: "spooky", name: "万圣节", greeting: "万圣节快乐，不给糖就捣蛋" };
+    }
+    if (has("腊八节") || (lunarMonth === "腊月" && lunarDay === "初八")) {
+      return { icon: "lantern", fx: "gold", bg: "crimson", name: "腊八节", greeting: "腊八安康，过了腊八就是年" };
+    }
+    if (has("小年")) {
+      return { icon: "lantern", fx: "spark", bg: "crimson", name: "小年", greeting: "小年纳福，年味渐浓" };
+    }
+    return null;
+  }
+
+  function festivalCalBgSVG(bg) {
+    switch (bg) {
+      case "winter":
+        return `<svg viewBox="0 0 360 320" preserveAspectRatio="xMidYMid slice" fill="none" aria-hidden="true"><g transform="translate(322 44)" stroke="var(--fest-motif-a)" stroke-width="2" stroke-linecap="round"><path d="M0-28V28M-24.2-14L24.2 14M-24.2 14L24.2-14"/><path d="M-7-21L0-14L7-21M-7 21L0 14L7 21M-21-5L-12-7L-15-16M21 5L12 7L15 16M-15 16L-12 7L-21 5M15-16L12-7L21-5"/></g><g transform="translate(34 282)" stroke="var(--fest-motif-b)" stroke-width="1.8" stroke-linecap="round"><path d="M0-20V20M-17.3-10L17.3 10M-17.3 10L17.3-10"/></g><circle cx="282" cy="22" r="3" fill="var(--fest-motif-a)"/><circle cx="342" cy="96" r="2.4" fill="var(--fest-motif-b)"/><circle cx="72" cy="302" r="2.6" fill="var(--fest-motif-a)"/><circle cx="18" cy="236" r="2.2" fill="var(--fest-motif-b)"/><path d="M294 68l2.5 5.5 5.5 2.5-5.5 2.5-2.5 5.5-2.5-5.5-5.5-2.5 5.5-2.5Z" fill="var(--fest-motif-b)"/></svg>`;
+      case "crimson":
+        return `<svg viewBox="0 0 360 320" preserveAspectRatio="xMidYMid slice" fill="none" aria-hidden="true"><path d="M266 28c14-14 34-12 44 4 10-8 26-6 36 6 8 10 20 8 28 2" stroke="var(--fest-motif-a)" stroke-width="2.2" stroke-linecap="round"/><path d="M286 48c10-9 24-7 32 4 8-5 20-3 28 5" stroke="var(--fest-motif-b)" stroke-width="1.8" stroke-linecap="round"/><path d="M-12 276c14-12 30-10 42 4 10-8 24-6 34 6 10 10 24 8 34 0" stroke="var(--fest-motif-a)" stroke-width="2.2" stroke-linecap="round"/><path d="M318 82l3 6.5 6.5 3-6.5 3-3 6.5-3-6.5-6.5-3 6.5-3Z" fill="var(--fest-motif-b)"/><circle cx="256" cy="50" r="2.6" fill="var(--fest-motif-b)"/><circle cx="24" cy="252" r="2.6" fill="var(--fest-motif-b)"/></svg>`;
+      case "amber":
+        return `<svg viewBox="0 0 360 320" preserveAspectRatio="xMidYMid slice" fill="none" aria-hidden="true"><circle cx="326" cy="40" r="32" fill="var(--fest-motif-a)" opacity="0.55"/><circle cx="326" cy="40" r="42" stroke="var(--fest-motif-a)" stroke-width="1.2" stroke-dasharray="4 6"/><path d="M262 66c12-10 28-9 38 3 9-6 21-4 28 4" stroke="var(--fest-motif-b)" stroke-width="1.8" stroke-linecap="round"/><path d="M-8 288c14-10 28-8 38 4 10-6 22-4 30 5" stroke="var(--fest-motif-a)" stroke-width="1.8" stroke-linecap="round"/><path d="M44 260l2.8 6 6 2.8-6 2.8-2.8 6-2.8-6-6-2.8 6-2.8Z" fill="var(--fest-motif-a)"/><circle cx="272" cy="28" r="2.5" fill="var(--fest-motif-b)"/></svg>`;
+      case "rose":
+        return `<svg viewBox="0 0 360 320" preserveAspectRatio="xMidYMid slice" fill="none" aria-hidden="true"><g transform="translate(324 44)" fill="var(--fest-motif-a)"><ellipse cx="0" cy="-14" rx="7" ry="12"/><ellipse cx="13" cy="-4" rx="7" ry="12" transform="rotate(72 13 -4)"/><ellipse cx="8" cy="12" rx="7" ry="12" transform="rotate(144 8 12)"/><ellipse cx="-8" cy="12" rx="7" ry="12" transform="rotate(-144 -8 12)"/><ellipse cx="-13" cy="-4" rx="7" ry="12" transform="rotate(-72 -13 -4)"/></g><g transform="translate(32 284) scale(0.75)" fill="var(--fest-motif-b)"><ellipse cx="0" cy="-14" rx="7" ry="12"/><ellipse cx="13" cy="-4" rx="7" ry="12" transform="rotate(72 13 -4)"/><ellipse cx="8" cy="12" rx="7" ry="12" transform="rotate(144 8 12)"/><ellipse cx="-8" cy="12" rx="7" ry="12" transform="rotate(-144 -8 12)"/><ellipse cx="-13" cy="-4" rx="7" ry="12" transform="rotate(-72 -13 -4)"/></g><circle cx="282" cy="26" r="2.6" fill="var(--fest-motif-b)"/><circle cx="72" cy="298" r="2.6" fill="var(--fest-motif-a)"/></svg>`;
+      case "emerald":
+        return `<svg viewBox="0 0 360 320" preserveAspectRatio="xMidYMid slice" fill="none" aria-hidden="true"><path d="M358 4C334 16 312 36 296 66" stroke="var(--fest-motif-a)" stroke-width="1.8" stroke-linecap="round"/><path d="M330 22c-16-10-28-4-34 8 14 6 28 4 34-8ZM314 40c-2 16 6 24 18 28 4-14 0-24-18-28Z" fill="var(--fest-motif-a)"/><path d="M2 316c24-12 46-32 62-60" stroke="var(--fest-motif-b)" stroke-width="1.8" stroke-linecap="round"/><path d="M28 296c16 8 28 2 34-10-14-6-28-2-34 10ZM44 278c2-14-6-24-16-28-4 14 0 24 16 28Z" fill="var(--fest-motif-b)"/></svg>`;
+      case "festive":
+        return `<svg viewBox="0 0 360 320" preserveAspectRatio="xMidYMid slice" fill="none" aria-hidden="true"><path d="M320 22l4 9 9 4-9 4-4 9-4-9-9-4 9-4ZM286 58l2.5 5.5 5.5 2.5-5.5 2.5-2.5 5.5-2.5-5.5-5.5-2.5 5.5-2.5Z" fill="var(--fest-motif-b)"/><path d="M34 268l3.5 8 8 3.5-8 3.5-3.5 8-3.5-8-8-3.5 8-3.5Z" fill="var(--fest-motif-a)"/><circle cx="344" cy="84" r="4" fill="var(--fest-motif-a)"/><circle cx="272" cy="24" r="3" fill="var(--fest-motif-a)"/><circle cx="68" cy="296" r="3.5" fill="var(--fest-motif-b)"/><rect x="18" y="240" width="8" height="4" rx="2" transform="rotate(-28 22 242)" fill="var(--fest-motif-b)"/></svg>`;
+      case "spooky":
+        return `<svg viewBox="0 0 360 320" preserveAspectRatio="xMidYMid slice" fill="none" aria-hidden="true"><path d="M332 20a24 24 0 1 0 16 38 19 19 0 1 1-16-38Z" fill="var(--fest-motif-b)" opacity="0.85"/><path d="M0 248c32 0 58 26 58 58M0 272c20 0 36 16 36 36M0 248l52 68M0 264l38 52" stroke="var(--fest-motif-a)" stroke-width="1.3"/><path d="M286 30l2.5 5.5 5.5 2.5-5.5 2.5-2.5 5.5-2.5-5.5-5.5-2.5 5.5-2.5Z" fill="var(--fest-motif-a)"/><circle cx="72" cy="296" r="2.6" fill="var(--fest-motif-b)"/></svg>`;
+      default:
+        return "";
+    }
+  }
+
+  function festivalCharmSVG(icon) {
+    switch (icon) {
+      case "santa-hat":
+        return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.2 14.8C4.8 8.7 9.6 4.6 15.6 5.6c2.2.4 3.8 1.5 4.9 3.1-2.6-.7-4.8-.2-6.1 1.4 1.3 1.4 2.1 2.9 2.3 4.7Z" fill="#e11d48" stroke="#be123c" stroke-width="0.9" stroke-linejoin="round"/><path d="M6.4 12.8c1.1-3.4 3.8-5.4 7.4-5.7" fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1.2" stroke-linecap="round"/><rect x="2.6" y="13.8" width="15.2" height="4.2" rx="2.1" transform="rotate(-10 10.2 15.9)" fill="#f8fafc" stroke="#cbd5e1" stroke-width="0.9"/><circle cx="20.2" cy="9.4" r="2.3" fill="#f8fafc" stroke="#cbd5e1" stroke-width="0.9"/></svg>`;
+      case "lantern":
+        return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.2v2.4M12 17.8v3.6M9.8 18.8l-.6 2.6M14.2 18.8l.6 2.6" stroke="#f59e0b" stroke-width="1.4" stroke-linecap="round"/><rect x="8.2" y="4.2" width="7.6" height="2" rx="0.8" fill="#d97706"/><rect x="8.4" y="16.4" width="7.2" height="2" rx="0.8" fill="#d97706"/><ellipse cx="12" cy="11.3" rx="6.6" ry="5.6" fill="#ef4444" stroke="#b91c1c" stroke-width="0.9"/><path d="M12 5.7c-2.2 1.8-2.2 9.4 0 11.2M12 5.7c2.2 1.8 2.2 9.4 0 11.2" fill="none" stroke="rgba(254,240,138,0.65)" stroke-width="0.9"/></svg>`;
+      case "yuanxiao":
+        return `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="11.8" r="6.8" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.1"/><ellipse cx="10.2" cy="9.6" rx="2.6" ry="1.6" fill="#fffbeb" opacity="0.85"/><path d="M12 2.8v2.2M12 18.6v2.6" stroke="#ef4444" stroke-width="1.4" stroke-linecap="round"/><path d="M8.6 18.2h6.8" stroke="#d97706" stroke-width="1.4" stroke-linecap="round"/></svg>`;
+      case "full-moon":
+        return `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.2" fill="#fde047" stroke="#f59e0b" stroke-width="1.1"/><circle cx="9.6" cy="9.6" r="1.4" fill="#facc15"/><circle cx="14.5" cy="13.4" r="1.9" fill="#f59e0b" opacity="0.32"/><circle cx="10.4" cy="15.2" r="1.0" fill="#f59e0b" opacity="0.28"/></svg>`;
+      case "zongzi":
+        return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 4.2 17.6c-.4.7.1 1.6.9 1.6h13.8c.8 0 1.3-.9.9-1.6Z" fill="#22c55e" stroke="#15803d" stroke-width="1.1" stroke-linejoin="round"/><path d="M8 11.4 16 14M10.2 7.8 14.5 18.8" fill="none" stroke="#fef3c7" stroke-width="1.25" stroke-linecap="round"/></svg>`;
+      case "pumpkin":
+        return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.2c.2 1.8 0 2.7-.2 3.4" stroke="#16a34a" stroke-width="2" stroke-linecap="round"/><ellipse cx="12" cy="13.4" rx="8" ry="6.2" fill="#f97316" stroke="#c2410c" stroke-width="0.9"/><path d="M12 7.2c-2.2 2-2.2 10.4 0 12.4M12 7.2c2.2 2 2.2 10.4 0 12.4" fill="none" stroke="rgba(124,45,18,0.28)" stroke-width="0.9"/><path d="M8.5 12.8 10 11.3l1 1.5ZM13 12.8l1-1.5 1.5 1.5ZM9.2 15.8c1.6 1.2 4 1.2 5.6 0" fill="#fef08a" stroke="#fef08a" stroke-width="0.9" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+      case "dumpling":
+        return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15.6C4 10.2 7.6 6.8 12 6.8s8 3.4 8 8.8c0 1.4-1.2 2.2-2.8 2.2H6.8C5.2 17.8 4 17 4 15.6Z" fill="#fffbeb" stroke="#d97706" stroke-width="1.1" stroke-linejoin="round"/><path d="M7.5 10.8c1.4-1.6 2.9-2.2 4.5-2.2s3.1.6 4.5 2.2M9.5 7.4l.7 2.2M12 6.9v2.4M14.5 7.4l-.7 2.2" fill="none" stroke="#f59e0b" stroke-width="1" stroke-linecap="round"/></svg>`;
+      case "heart":
+        return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19.6S4.6 14.9 4.6 9.4A4.2 4.2 0 0 1 12 6.9a4.2 4.2 0 0 1 7.4 2.5c0 5.5-7.4 10.2-7.4 10.2Z" fill="#f43f5e" stroke="#be123c" stroke-width="0.9" stroke-linejoin="round"/><path d="M8 8.6a2 2 0 0 1 2.2-1.2" fill="none" stroke="rgba(255,255,255,0.55)" stroke-width="1.2" stroke-linecap="round"/></svg>`;
+      case "flower":
+        return `<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="#f472b6" stroke="#db2777" stroke-width="0.7"><circle cx="12" cy="7.3" r="3.2"/><circle cx="16.5" cy="10.5" r="3.2"/><circle cx="14.8" cy="15.8" r="3.2"/><circle cx="9.2" cy="15.8" r="3.2"/><circle cx="7.5" cy="10.5" r="3.2"/></g><circle cx="12" cy="12" r="2.6" fill="#fde047" stroke="#eab308" stroke-width="0.7"/></svg>`;
+      case "sprout":
+        return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20v-7.2" stroke="#16a34a" stroke-width="1.8" stroke-linecap="round"/><path d="M12 13.4c-4.6 0-6.8-2.4-6.8-6.4 4.2 0 6.8 2.2 6.8 6.4Z" fill="#4ade80" stroke="#15803d" stroke-width="1" stroke-linejoin="round"/><path d="M12 11.4c4.2 0 6.6-2 6.8-5.6-3.8-.1-6.4 1.8-6.8 5.6Z" fill="#22c55e" stroke="#15803d" stroke-width="1" stroke-linejoin="round"/></svg>`;
+      case "sunflower":
+        return `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.4" fill="#fbbf24" stroke="#d97706" stroke-width="0.9"/><path d="M12 3.8v2.2M12 18v2.2M3.8 12H6M18 12h2.2M6.2 6.2l1.6 1.6M16.2 16.2l1.6 1.6M17.8 6.2l-1.6 1.6M7.8 16.2l-1.6 1.6" stroke="#f59e0b" stroke-width="1.7" stroke-linecap="round"/><circle cx="12" cy="12" r="3.6" fill="#92400e"/></svg>`;
+      case "balloon":
+        return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16.2c-.3 1.8 1 2.8.5 4.8" fill="none" stroke="#64748b" stroke-width="1.2" stroke-linecap="round"/><ellipse cx="12" cy="9.6" rx="5.6" ry="6.4" fill="#38bdf8" stroke="#0284c7" stroke-width="1"/><path d="M10.2 6.8c.6-1 1.5-1.5 2.4-1.5" fill="none" stroke="rgba(255,255,255,0.65)" stroke-width="1.2" stroke-linecap="round"/><path d="M11 16l1-1.3 1 1.3Z" fill="#0284c7"/></svg>`;
+      case "spark-star":
+        return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.2 2.4 5.7 6.1.6-4.6 4.1 1.4 6-5.3-3.1-5.3 3.1 1.4-6-4.6-4.1 6.1-.6Z" fill="#fbbf24" stroke="#d97706" stroke-width="1" stroke-linejoin="round"/></svg>`;
+      case "red-star":
+        return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.2 2.4 5.7 6.1.6-4.6 4.1 1.4 6-5.3-3.1-5.3 3.1 1.4-6-4.6-4.1 6.1-.6Z" fill="#ef4444" stroke="#b91c1c" stroke-width="1" stroke-linejoin="round"/></svg>`;
+      case "cloud":
+        return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.8 17.5h10.8a3.8 3.8 0 0 0 .5-7.56A5.2 5.2 0 0 0 8 8.6a3.4 3.4 0 0 0-1.2 8.9Z" fill="#fde68a" stroke="#d97706" stroke-width="1.1" stroke-linejoin="round"/></svg>`;
+      case "lotus":
+        return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6c2 3.2 2.4 6.8 0 11-2.4-4.2-2-7.8 0-11Z" fill="#f9a8d4" stroke="#db2777" stroke-width="0.9"/><path d="M12 17c-4.2-.8-6.4-3.4-6.6-7.2 3.4.8 5.6 3.2 6.6 7.2ZM12 17c4.2-.8 6.4-3.4 6.6-7.2-3.4.8-5.6 3.2-6.6 7.2Z" fill="#f472b6" stroke="#db2777" stroke-width="0.9" stroke-linejoin="round"/></svg>`;
+      default:
+        return "";
+    }
+  }
+
+  function clearFestivalFx() {
+    if (state.festFxTimer !== null) {
+      clearTimeout(state.festFxTimer);
+      state.festFxTimer = null;
+    }
+    const layer = $("festFxLayer");
+    if (layer) layer.innerHTML = "";
+  }
+
+  function triggerFestivalFx(fest) {
+    if (!fest) return;
+    const charm = $("festCharm");
+    if (charm) {
+      charm.classList.remove("is-pop");
+      void charm.offsetWidth;
+      charm.classList.add("is-pop");
+      setTimeout(() => charm.classList.remove("is-pop"), 540);
+    }
+    showToast(fest.greeting);
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const layer = $("festFxLayer");
+    if (!layer) return;
+    clearFestivalFx();
+    const pal = FEST_FX_PALETTES[fest.fx] || FEST_FX_PALETTES.gold;
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < 14; i++) {
+      const p = document.createElement("span");
+      p.className = "fest-particle";
+      p.textContent = pal.glyphs[i % pal.glyphs.length];
+      p.style.setProperty("--fx-x", `${6 + ((i * 7 + Math.random() * 6) % 88)}%`);
+      p.style.setProperty("--fx-size", `${10 + Math.floor(Math.random() * 7)}px`);
+      p.style.setProperty("--fx-color", pal.colors[i % pal.colors.length]);
+      p.style.setProperty("--fx-dur", `${1500 + Math.floor(Math.random() * 700)}ms`);
+      p.style.setProperty("--fx-delay", `${Math.floor(Math.random() * 340)}ms`);
+      p.style.setProperty("--fx-drift", `${Math.floor((Math.random() - 0.5) * 48)}px`);
+      p.style.setProperty("--fx-dist", `${280 + Math.floor(Math.random() * 190)}px`);
+      p.style.setProperty("--fx-rot", `${Math.floor((Math.random() - 0.5) * 340)}deg`);
+      frag.appendChild(p);
+    }
+    layer.appendChild(frag);
+    state.festFxTimer = setTimeout(clearFestivalFx, 2400);
+  }
+
+  function renderFestivalEasterEgg() {
+    const shell = $("app");
+    const calBg = $("calFestBg");
+    const charm = $("festCharm");
+    const aboutCharm = $("aboutFestCharm");
+    const t = state.today;
+    const fest = resolveFestivalEasterEgg(t);
+    const hidden = !fest || (t && state.dismissedFestDate === t.date);
+    state.activeFestival = hidden ? null : fest;
+    if (shell) {
+      if (hidden) shell.removeAttribute("data-fest-bg");
+      else if (shell.getAttribute("data-fest-bg") !== fest.bg) shell.setAttribute("data-fest-bg", fest.bg);
+    }
+    if (calBg) {
+      if (hidden) {
+        calBg.classList.add("hidden");
+        calBg.removeAttribute("data-bg");
+        calBg.innerHTML = "";
+      } else {
+        if (calBg.dataset.bg !== fest.bg) {
+          calBg.dataset.bg = fest.bg;
+          calBg.innerHTML = festivalCalBgSVG(fest.bg);
+        }
+        calBg.classList.remove("hidden");
+      }
+    }
+    if (charm) {
+      if (hidden) {
+        charm.classList.add("hidden");
+        charm.removeAttribute("data-icon");
+        charm.innerHTML = "";
+      } else {
+        if (charm.dataset.icon !== fest.icon) {
+          charm.dataset.icon = fest.icon;
+          charm.innerHTML = festivalCharmSVG(fest.icon);
+        }
+        charm.title = `${fest.name}限定彩蛋 · 点击互动 / 右键今日隐藏`;
+        charm.setAttribute("aria-label", `${fest.name}限定彩蛋`);
+        charm.classList.remove("hidden");
+      }
+    }
+    if (aboutCharm) {
+      if (hidden) {
+        aboutCharm.classList.add("hidden");
+        aboutCharm.removeAttribute("data-icon");
+        aboutCharm.innerHTML = "";
+      } else {
+        if (aboutCharm.dataset.icon !== fest.icon) {
+          aboutCharm.dataset.icon = fest.icon;
+          aboutCharm.innerHTML = festivalCharmSVG(fest.icon);
+        }
+        aboutCharm.classList.remove("hidden");
+      }
+    }
+  }
+
   function renderHeader() {
     const t = state.today;
     if (t) {
@@ -415,6 +675,7 @@
     if (!showCd) { $("countdownPopover").classList.add("hidden"); syncPopoverBackdrop(); }
     $("pinBtn").classList.toggle("active", !!state.settings.pinned);
     $("pinBtn").title = state.settings.pinned ? "取消钉住" : "钉住窗口";
+    renderFestivalEasterEgg();
   }
 
   function parseHMToMinutes(hm, fallback) {
@@ -2644,7 +2905,7 @@
     state.weather = data.weather || null;
     state.timeSync = data.timeSync || null;
     state.update = data.update || null;
-    state.version = data.version || "1.6.9";
+    state.version = data.version || "1.7.0";
     $("appVersion").textContent = `v${state.version}`;
     renderSettingsControls();
     renderSubscriptions();
@@ -3212,6 +3473,23 @@
 
   function bindEvents() {
     $("todayJumpHeader").addEventListener("click", jumpToToday);
+    const festCharmEl = $("festCharm");
+    if (festCharmEl) {
+      festCharmEl.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (state.activeFestival) triggerFestivalFx(state.activeFestival);
+      });
+      festCharmEl.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (state.today) {
+          state.dismissedFestDate = state.today.date;
+          renderFestivalEasterEgg();
+          clearFestivalFx();
+          showToast("已隐藏今日节日彩蛋");
+        }
+      });
+    }
     $("todaySub").addEventListener("click", async (e) => {
       e.stopPropagation();
       await jumpToToday();
@@ -4001,6 +4279,7 @@
   window.__onPopupHidden = () => {
     stopClockTimer();
     stopUpdatePolling();
+    clearFestivalFx();
     resetToDefaultView(true);
   };
 

@@ -111,6 +111,22 @@ func (a *AppWindow) PostNotifyUI(eventType string) {
 	}
 }
 
+func (a *AppWindow) trimIdleMemory(seq uint64, browserPID uint32, delay time.Duration) {
+	go func() {
+		TrimProcessMemory()
+		if browserPID == 0 {
+			return
+		}
+		if delay > 0 {
+			time.Sleep(delay)
+		}
+		if a.quitting || atomic.LoadUint64(&a.hideSeq) != seq {
+			return
+		}
+		TrimProcessTree(browserPID)
+	}()
+}
+
 func (a *AppWindow) scheduleSuspend(delay time.Duration) {
 	seq := atomic.AddUint64(&a.hideSeq, 1)
 	hwnd := a.hwnd
@@ -239,8 +255,9 @@ func (a *AppWindow) Run(serverURL, authToken string, startSilent bool) error {
 		}
 	}
 	web.OnSuspendCompleted = func(ok bool) {
-		if ok {
-			go TrimProcessMemory()
+		if ok && !a.quitting && !a.isVisible() {
+			seq := atomic.LoadUint64(&a.hideSeq)
+			a.trimIdleMemory(seq, web.BrowserProcessID(), 200*time.Millisecond)
 		}
 	}
 	a.webview = web
@@ -458,6 +475,7 @@ func (a *AppWindow) show(anchor RECT, hasAnchor bool) {
 
 	if a.webview != nil {
 		a.webview.Resume()
+		a.webview.SetMemoryUsageTargetLevel(wv2.MemoryUsageNormal)
 	}
 	_, _, _ = procShowWindow.Call(a.hwnd, SW_SHOW)
 	_, _, _ = procSetWindowPos.Call(a.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE|SWP_NOSIZE|SWP_SHOWWINDOW)
@@ -716,8 +734,14 @@ func wndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 
 	case WM_APP_SUSPEND_WV:
 		if a != nil && !a.quitting && !a.isVisible() && uint64(wParam) == atomic.LoadUint64(&a.hideSeq) {
+			var bpid uint32
 			if a.webview != nil {
-				a.webview.TrySuspend()
+				bpid = a.webview.BrowserProcessID()
+				a.webview.SetMemoryUsageTargetLevel(wv2.MemoryUsageLow)
+				if !a.webview.TrySuspend() {
+					a.trimIdleMemory(uint64(wParam), bpid, 250*time.Millisecond)
+					return 0
+				}
 			}
 			go TrimProcessMemory()
 		}

@@ -538,6 +538,64 @@ func TrimProcessMemory() {
 	}
 }
 
+func collectProcessTree(rootPID uint32, childrenByParent map[uint32][]uint32) []uint32 {
+	if rootPID == 0 {
+		return nil
+	}
+	visited := make(map[uint32]struct{}, 8)
+	queue := []uint32{rootPID}
+	visited[rootPID] = struct{}{}
+	out := make([]uint32, 0, 8)
+	for len(queue) > 0 {
+		pid := queue[0]
+		queue = queue[1:]
+		out = append(out, pid)
+		for _, child := range childrenByParent[pid] {
+			if child == 0 {
+				continue
+			}
+			if _, seen := visited[child]; !seen {
+				visited[child] = struct{}{}
+				queue = append(queue, child)
+			}
+		}
+	}
+	return out
+}
+
+// TrimProcessTree trims the working set of rootPID and all of its descendant processes.
+func TrimProcessTree(rootPID uint32) {
+	if rootPID == 0 || procSetProcessWorkingSetSize.Find() != nil {
+		return
+	}
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return
+	}
+	defer windows.CloseHandle(snap)
+
+	childrenByParent := make(map[uint32][]uint32)
+	var pe windows.ProcessEntry32
+	pe.Size = uint32(unsafe.Sizeof(pe))
+	if err := windows.Process32First(snap, &pe); err == nil {
+		for {
+			childrenByParent[pe.ParentProcessID] = append(childrenByParent[pe.ParentProcessID], pe.ProcessID)
+			if err := windows.Process32Next(snap, &pe); err != nil {
+				break
+			}
+		}
+	}
+
+	for _, pid := range collectProcessTree(rootPID, childrenByParent) {
+		h, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+		if err != nil || h == 0 {
+			continue
+		}
+		_, _, _ = procSetProcessWorkingSetSize.Call(uintptr(h), ^uintptr(0), ^uintptr(0))
+		_ = windows.CloseHandle(h)
+	}
+}
+
 // OpenURL opens an http/https URL in the user's default Windows browser via ShellExecuteW.
 func OpenURL(rawURL string) error {
 	trimmed := strings.TrimSpace(rawURL)

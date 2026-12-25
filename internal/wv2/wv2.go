@@ -66,6 +66,9 @@ const (
 	keyEventKindSystemKeyDown   = 2
 
 	leanBrowserArgs = "--disable-gpu --disable-background-networking --disable-component-update --disable-sync --disable-default-apps --disable-extensions --disable-speech-api --no-first-run --js-flags=--max-old-space-size=64"
+
+	MemoryUsageNormal uint32 = 0
+	MemoryUsageLow    uint32 = 1
 )
 
 var (
@@ -80,6 +83,10 @@ var (
 	iidWebView2_3 = windows.GUID{
 		Data1: 0xa0d6df20, Data2: 0x3b92, Data3: 0x416d,
 		Data4: [8]byte{0xaa, 0x0c, 0x43, 0x7a, 0x9c, 0x72, 0x78, 0x57},
+	}
+	iidWebView2_19 = windows.GUID{
+		Data1: 0x6921f954, Data2: 0x79b0, Data3: 0x437f,
+		Data4: [8]byte{0xa9, 0x97, 0xc8, 0x58, 0x11, 0x89, 0x7c, 0x68},
 	}
 )
 
@@ -231,6 +238,17 @@ type iCoreWebView2_3Vtbl struct {
 
 type iCoreWebView2_3 struct {
 	vtbl *iCoreWebView2_3Vtbl
+}
+
+type iCoreWebView2_19Vtbl struct {
+	iCoreWebView2_3Vtbl
+	_pad4to18                 [46]comProc
+	GetMemoryUsageTargetLevel comProc
+	PutMemoryUsageTargetLevel comProc
+}
+
+type iCoreWebView2_19 struct {
+	vtbl *iCoreWebView2_19Vtbl
 }
 
 // --- ICoreWebView2Settings ---
@@ -400,6 +418,7 @@ type WebView struct {
 	controller3    *iCoreWebView2Controller
 	webview        *iCoreWebView2
 	webview3       *iCoreWebView2_3
+	webview19      *iCoreWebView2_19
 	ctrlHandler      *ctrlCompletedHandler
 	accelHandler     *accelHandler
 	lostFocusHandler *lostFocusHandler
@@ -480,6 +499,16 @@ func (w *WebView) onControllerCompleted(res uintptr, ctrl *iCoreWebView2Controll
 		uintptr(unsafe.Pointer(&wv3)),
 	); hr == 0 && wv3 != nil {
 		w.webview3 = wv3
+	}
+
+	// Query ICoreWebView2_19 for native MemoryUsageTargetLevel (NORMAL / LOW)
+	var wv19 *iCoreWebView2_19
+	if hr, _, _ := core.vtbl.QueryInterface.call(
+		uintptr(unsafe.Pointer(core)),
+		uintptr(unsafe.Pointer(&iidWebView2_19)),
+		uintptr(unsafe.Pointer(&wv19)),
+	); hr == 0 && wv19 != nil {
+		w.webview19 = wv19
 	}
 
 	var tok eventRegistrationToken
@@ -711,12 +740,58 @@ func (w *WebView) IsSuspended() bool {
 	return hr == 0 && val != 0
 }
 
+func (w *WebView) SupportsMemoryTarget() bool {
+	return w.webview19 != nil
+}
+
+func (w *WebView) SetMemoryUsageTargetLevel(level uint32) bool {
+	if w.webview19 == nil || w.shuttingDown {
+		return false
+	}
+	hr, _, _ := w.webview19.vtbl.PutMemoryUsageTargetLevel.call(
+		uintptr(unsafe.Pointer(w.webview19)),
+		uintptr(level),
+	)
+	return hr == 0
+}
+
+func (w *WebView) MemoryUsageTargetLevel() (uint32, bool) {
+	if w.webview19 == nil {
+		return 0, false
+	}
+	var level uint32
+	hr, _, _ := w.webview19.vtbl.GetMemoryUsageTargetLevel.call(
+		uintptr(unsafe.Pointer(w.webview19)),
+		uintptr(unsafe.Pointer(&level)),
+	)
+	return level, hr == 0
+}
+
+func (w *WebView) BrowserProcessID() uint32 {
+	if w.webview == nil {
+		return 0
+	}
+	var pid uint32
+	hr, _, _ := w.webview.vtbl.GetBrowserProcessID.call(
+		uintptr(unsafe.Pointer(w.webview)),
+		uintptr(unsafe.Pointer(&pid)),
+	)
+	if hr != 0 {
+		return 0
+	}
+	return pid
+}
+
 func (w *WebView) ShuttingDown() {
 	w.shuttingDown = true
 }
 
 func (w *WebView) Close() {
 	w.shuttingDown = true
+	if w.webview19 != nil {
+		_, _, _ = w.webview19.vtbl.Release.call(uintptr(unsafe.Pointer(w.webview19)))
+		w.webview19 = nil
+	}
 	if w.webview3 != nil {
 		_, _, _ = w.webview3.vtbl.Release.call(uintptr(unsafe.Pointer(w.webview3)))
 		w.webview3 = nil
