@@ -3,7 +3,7 @@
 小而美的 Windows 10/11 任务栏日历，单文件免安装、约 4.2 MB、零广告、免登录、低内存常驻。
 
 - **作者**：silence（`silencew2018@gmail.com`）
-- **当前版本**：`v1.7.0`
+- **当前版本**：`v1.7.1`
 - **运行环境**：Windows 10 / 11（64 位），复用系统内置 Microsoft Edge WebView2 Runtime（Win10 如未安装，可从微软官网获取 WebView2 Evergreen Runtime）
 
 ---

@@ -460,6 +460,7 @@ html, body {
   height: 60px;
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   justify-content: space-between;
   padding: 8px 10px 7px;
   border-radius: 12px;
@@ -627,7 +628,7 @@ html, body {
   border-color: rgba(251, 191, 36, 0.25);
 }
 
-.cd-top { display: flex; align-items: center; gap: 4.5px; min-width: 0; position: relative; z-index: 1; }
+.cd-top { display: flex; align-items: center; gap: 4.5px; width: 100%; min-width: 0; position: relative; z-index: 1; }
 .cd-icon { display: inline-flex; align-items: center; line-height: 0; flex-shrink: 0; }
 .cd-icon svg { width: 16.5px; height: 16.5px; }
 .cd-hourglass { transform-origin: 50% 50%; }
@@ -684,7 +685,7 @@ html, body {
   text-overflow: ellipsis;
 }
 
-.cd-bottom { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; position: relative; z-index: 1; }
+.cd-bottom { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; min-width: 0; position: relative; z-index: 1; }
 .countdown-card.cd-simple {
   justify-content: center;
   align-items: center;
@@ -1863,7 +1864,7 @@ html, body {
 
 .wk-time-grid { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 6px; }
 .wk-time-card {
-  display: flex; flex-direction: column; gap: 2.5px; padding: 7px 10px; border-radius: 9px;
+  display: flex; flex-direction: column; align-items: stretch; gap: 2.5px; padding: 7px 10px; border-radius: 9px;
   background: var(--bg-item); border: 1px solid var(--border-subtle);
   cursor: pointer; text-align: left; font-family: var(--font); color: var(--text);
   transition: border-color 120ms ease, background 120ms ease, box-shadow 120ms ease;
@@ -1982,6 +1983,7 @@ html, body {
   margin-left: 2px;
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   justify-content: center;
   gap: 2px;
   padding: 2px 2px 2px 8px;

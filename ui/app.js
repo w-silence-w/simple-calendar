@@ -92,7 +92,7 @@
     clockTimer: null,
     update: null,
     updatePollTimer: null,
-    version: "1.7.0",
+    version: "1.7.1",
     dismissedFestDate: "",
     festFxTimer: null,
     activeFestival: null,
@@ -2905,7 +2905,7 @@
     state.weather = data.weather || null;
     state.timeSync = data.timeSync || null;
     state.update = data.update || null;
-    state.version = data.version || "1.7.0";
+    state.version = data.version || "1.7.1";
     $("appVersion").textContent = `v${state.version}`;
     renderSettingsControls();
     renderSubscriptions();
